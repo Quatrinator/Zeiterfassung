@@ -17,7 +17,7 @@ foreach ($folder in $folders) {
 foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $projectPath $file) -Destination (Join-Path $stagePath $file) }
 New-Item -ItemType Directory -Force (Join-Path $stagePath 'secrets') | Out-Null
 New-Item -ItemType File (Join-Path $stagePath 'secrets/.gitkeep') | Out-Null
-$archivePath = Join-Path $outputPath 'zeitwerk-1.1.0.zip'
+$archivePath = Join-Path $outputPath 'zeitwerk-1.2.0.zip'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $archivePath) { Remove-Item -LiteralPath $archivePath }
 [IO.Compression.ZipFile]::CreateFromDirectory($stagePath, $archivePath, [IO.Compression.CompressionLevel]::Optimal, $false)

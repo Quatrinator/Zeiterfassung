@@ -118,6 +118,17 @@ try {
     expect(save_entry($ben,$templateInput)['id']===$templateEntry,'retry remains idempotent after template deletion');
     denied(fn()=>save_entry($ben,input_entry(['template_id'=>$template,'description'=>''])),409,'concurrently deleted template is rejected');
     expect((int)query("SELECT COUNT(*) FROM audit_events WHERE action IN ('template.created','template.deleted')")->fetchColumn()===2,'template changes audited');
+    foreach ([['3',0,180],['1,5',0,90],['1.33',0,80],['',17,17],['24',0,1440],['0.01',0,1]] as [$hours,$extra,$expected]) {
+        $id=save_entry($ben,input_entry(['duration_mode'=>'duration','hours'=>$hours,'extra_minutes'=>$extra]))['id'];
+        expect(entry_record($id)['minutes']===$expected,"hours $hours plus $extra minutes stored as $expected minutes");
+    }
+    foreach ([['15:00','20:00',false,300],['23:30','00:15',true,45],['08:00','08:00',true,1440]] as [$start,$end,$next,$expected]) {
+        $id=save_entry($ben,input_entry(['duration_mode'=>'range','start_time'=>$start,'end_time'=>$end,'next_day'=>$next]))['id'];
+        expect(entry_record($id)['minutes']===$expected,"range $start to $end stored as $expected minutes");
+    }
+    foreach ([['duration_mode'=>'duration','hours'=>'0'],['duration_mode'=>'duration','hours'=>'24','extra_minutes'=>1],['duration_mode'=>'duration','hours'=>'1e2'],['duration_mode'=>'duration','hours'=>'1.234'],['duration_mode'=>'duration','hours'=>'-1'],['duration_mode'=>'duration','hours'=>'1','extra_minutes'=>60],['duration_mode'=>'range','start_time'=>'20:00','end_time'=>'15:00'],['duration_mode'=>'range','start_time'=>'15:00','end_time'=>'20:00','next_day'=>true],['duration_mode'=>'range','start_time'=>'24:00','end_time'=>'20:00'],['duration_mode'=>'range','start_time'=>'15:00','end_time'=>'15:00'],['duration_mode'=>'other']] as $invalid) {
+        denied(fn()=>save_entry($ben,input_entry($invalid)),422,'invalid duration or range rejected');
+    }
     echo "\n$count integration checks passed against MySQL ".$root->query('SELECT VERSION()')->fetchColumn().".\n";
 } finally {
     if(db()->inTransaction()) db()->rollBack();

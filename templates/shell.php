@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#143d35">
     <title><?= e(config()['app_name']) ?> · IT-Zeiterfassung</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/css/app.css?v=4">
-    <script src="/assets/js/app.js?v=4" defer></script>
+    <link rel="stylesheet" href="/assets/css/app.css?v=5">
+    <script src="/assets/js/app.js?v=5" defer></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Zum Inhalt</a>

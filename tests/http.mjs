@@ -67,4 +67,12 @@ check(selected.status===200,'template-only entry accepted by HTTP API');
 await admin.request('/api',{action:'template.delete',id:createdTemplate.data.id});
 check((await member.request('/api?resource=entries')).data.entries.find(e=>e.id===selected.data.id)?.description===label,'deleted template leaves saved text intact');
 check((await member.request('/api?resource=templates')).data.templates.every(t=>t.id!==createdTemplate.data.id),'deleted template removed from dropdown catalog');
+for(const [fields,expected] of [[{duration_mode:'duration',hours:'3'},180],[{duration_mode:'duration',hours:'1,5'},90],[{duration_mode:'range',start_time:'15:00',end_time:'20:00'},300]]) {
+  const saved=await member.request('/api',{...payload,...fields,request_key:randomUUID().replaceAll('-','')});
+  check(saved.status===200,'new duration input accepted via HTTP');
+  const record=(await member.request('/api?resource=entries')).data.entries.find(e=>e.id===saved.data.id);
+  check(record?.minutes===expected,'selected duration mode overrides legacy minutes');
+  const edited=await member.request('/api',{...payload,id:record.id,version:record.version,duration_mode:'duration',hours:String(Math.floor(expected/60)),extra_minutes:String(expected%60),request_key:randomUUID().replaceAll('-','')});
+  check(edited.status===200,'duration can be edited using hours and remaining minutes');
+}
 console.log(`${checks} HTTP checks passed.`);

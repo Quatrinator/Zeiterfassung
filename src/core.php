@@ -46,6 +46,31 @@ function cents(mixed $value, int $maximum = 100000000000): int
     return $result;
 }
 function amount(int $minutes, int $rate): int { return intdiv($minutes * $rate + 30, 60); }
+function entry_minutes(array $input): int
+{
+    $mode=$input['duration_mode'] ?? 'minutes';
+    if($mode==='minutes') return integer($input['minutes'] ?? null,'Dauer',1,1440);
+    if($mode==='duration') {
+        $hours=$input['hours'] ?? '';
+        if(!is_string($hours) && !is_int($hours)) fail('Stunden bitte als Zahl eingeben.');
+        $hours=str_replace(',','.',trim((string)$hours));
+        if($hours==='') $hours='0';
+        if(!preg_match('/^(\d{1,2})(?:\.(\d{1,2}))?$/D',$hours,$parts)) fail('Stunden beispielsweise als 3 oder 1,5 eingeben (höchstens zwei Nachkommastellen).');
+        $hundredths=(int)$parts[1]*100+(int)str_pad($parts[2] ?? '',2,'0');
+        if($hundredths>2400) fail('Die Dauer darf höchstens 24 Stunden betragen.');
+        $extra=$input['extra_minutes'] ?? '0';
+        $minutes=intdiv($hundredths*60+50,100)+integer($extra===''?'0':$extra,'Zusätzliche Minuten',0,59);
+    } elseif($mode==='range') {
+        $clock=static function(mixed $value,string $label): int {
+            if(!is_string($value)||!preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D',$value,$parts)) fail("$label bitte als gültige Uhrzeit eingeben.");
+            return (int)$parts[1]*60+(int)$parts[2];
+        };
+        $minutes=$clock($input['end_time'] ?? null,'Bis')-$clock($input['start_time'] ?? null,'Von');
+        if(bool_value($input['next_day'] ?? false)) $minutes+=1440;
+        if($minutes<=0) fail('Bis muss nach Von liegen. Für Arbeit über Mitternacht „Ende am Folgetag“ auswählen.');
+    } else fail('Ungültige Art der Dauereingabe.');
+    return integer($minutes,'Dauer in Minuten',1,1440);
+}
 function check_version(array $entry, mixed $version): void
 {
     if ((int)$entry['version'] !== integer($version, 'Version')) fail('Dieser Datensatz wurde inzwischen geändert. Bitte neu laden.', 409);

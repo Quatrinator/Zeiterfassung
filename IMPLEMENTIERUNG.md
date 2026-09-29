@@ -1,6 +1,8 @@
 # Implementierungs- und Prüfstand
 
-Stand: 18.09.2026 · Version 1.1.0 · Schema 002_activity_templates
+Stand: 29.09.2026 · Version 1.2.0 · Schema 002_activity_templates
+
+Version 1.2 ergänzt Stunden-/Minuteneingabe und alternativ Von/bis mit explizitem Folgetag. Gespeichert werden weiterhin ganze Minuten; Schema und Abrechnung bleiben kompatibel. Aktuell geprüft: 82 MySQL-Fachtests, 41 HTTP-Prüfungen, PHP-/JavaScript-Syntax sowie Browser-Vorschau für 3 und 1,5 Stunden und Speichern von 15:00–20:00 mit Tätigkeitsvorlage. Keine Browserwarnungen oder -fehler im geprüften Ablauf. Die nachfolgend dokumentierten weiteren Prüfungen stammen aus Version 1.1 bzw. dem ursprünglichen Stand.
 
 ## Lieferumfang
 

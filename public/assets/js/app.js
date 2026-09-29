@@ -95,7 +95,10 @@ function entryForm(entry=null) {
   const note=template?entry.description.slice(template.label.length).replace(/^ – /,''):(entry?.description||'');
   return `<form data-action="entry.save" class="form-stack">${hidden('request_key',randomKey())}${id?hidden('id',id)+hidden('version',entry.version):''}
     <div class="field-row"><label>Leistungsdatum<input type="date" name="service_date" required min="2000-01-01" max="${boot.today}" value="${esc(entry?.service_date||boot.today)}"></label>
-    <div><label>Dauer <span class="sr-only">in Minuten</span><input type="number" name="minutes" min="1" max="1440" step="1" inputmode="numeric" required placeholder="Minuten" value="${entry?entry.minutes:''}"></label><div class="quick-buttons">${[15,30,60,120].map(n=>`<button type="button" class="quick-button" data-minutes="${n}">${n<60?n+' Min.':n/60+' Std.'}</button>`).join('')}</div></div></div>
+    <label>Erfassung über<select name="duration_mode"><option value="duration">Dauer in Stunden / Minuten</option><option value="range">Uhrzeit von / bis</option></select></label></div>
+    <fieldset data-duration-fields class="form-stack"><legend class="sr-only">Dauer</legend><div class="field-row"><label>Stunden<input name="hours" inputmode="decimal" maxlength="5" placeholder="Zum Beispiel 3 oder 1,5" value="${entry?Math.floor(entry.minutes/60):''}"></label><label>Zusätzliche Minuten<input type="number" name="extra_minutes" min="0" max="59" step="1" value="${entry?entry.minutes%60:0}" inputmode="numeric"></label></div><div class="quick-buttons">${[15,30,60,120,180].map(n=>`<button type="button" class="quick-button" data-minutes="${n}">${n<60?n+' Min.':n/60+' Std.'}</button>`).join('')}</div><p class="helper">Dezimalstunden sind möglich: 1,5 = 1 Std. 30 Min. Es wird auf volle Minuten gerundet.</p></fieldset>
+    <fieldset data-range-fields class="form-stack" hidden disabled><legend class="sr-only">Zeitraum</legend><div class="field-row"><label>Von<input type="time" name="start_time" step="60" required></label><label>Bis<input type="time" name="end_time" step="60" required></label></div><label class="check-label"><input type="checkbox" name="next_day"> Ende am Folgetag</label><p class="helper">Das Leistungsdatum ist der Starttag. Uhrzeiten dienen nur zur Berechnung der Dauer; gespeichert werden die Minuten. Berechnet wird die Uhrzeitdifferenz ohne Zeitumstellung.</p></fieldset>
+    <p class="helper" data-duration-preview role="status">${entry?'Dauer: '+duration(entry.minutes):'Bitte Dauer oder Uhrzeiten eingeben.'}</p>
     <label>Tätigkeit auswählen<select name="template_id"><option value="">Eigene Tätigkeit / keine Vorlage</option>${state.templates.map(t=>`<option value="${t.id}" ${template?.id===t.id?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label>
     <div class="flex flex-wrap items-center justify-between gap-2"><span class="helper">Eine Vorlage genügt. Ergänzungen sind optional.</span>${can('templates.manage')&&!entry?'<a class="link-button" href="#templates">Vorlagen verwalten</a>':''}</div>
     <label><span data-description-label>${template?'Ergänzung (optional)':'Was hast du gemacht?'}</span><textarea name="description" ${template?'':'required'} maxlength="500" placeholder="${template?'Bei Bedarf ergänzen …':'Tätigkeit beschreiben oder oben eine Vorlage wählen …'}">${esc(note)}</textarea></label>
@@ -108,6 +111,28 @@ function renderTemplates() {
     `<section class="panel panel-body mb-6"><form data-action="template.create" class="form-stack"><label>Neue Tätigkeitsvorlage<input name="label" required maxlength="150" placeholder="Zum Beispiel: Drucker einrichten"></label>${errorBox}<div><button type="submit" class="btn btn-primary">${icon('plus')} Vorlage hinzufügen</button></div></form></section>`+
     `<section class="panel"><div class="panel-head"><h2>Verfügbare Vorlagen</h2><span class="helper">${state.templates.length} Vorlagen</span></div>${state.templates.length?state.templates.map(t=>`<div class="entry-row"><div class="entry-body"><strong>${esc(t.label)}</strong></div><button type="button" class="btn btn-small btn-secondary" data-command="delete-template" data-id="${t.id}" aria-label="${esc(t.label)} löschen">Löschen</button></div>`).join(''):empty('Noch keine Tätigkeitsvorlagen.','Lege oben die erste gemeinsame Vorlage an.')}<div class="panel-body"><p class="helper">Vorlagen stehen dem gesamten Team zur Verfügung. Beim Löschen bleiben bereits gespeicherte Arbeitszeiten unverändert.</p><a class="link-button" href="#capture">Zur Zeiterfassung →</a></div></section>`;
 }
+function updateDurationForm(form) {
+  if(!form || form.dataset.action!=='entry.save') return;
+  const range=form.elements.duration_mode.value==='range';
+  const durationFields=form.querySelector('[data-duration-fields]'), rangeFields=form.querySelector('[data-range-fields]');
+  durationFields.hidden=range; durationFields.disabled=range;
+  rangeFields.hidden=!range; rangeFields.disabled=!range;
+  let minutes=NaN;
+  if(range) {
+    const start=form.elements.start_time.value,end=form.elements.end_time.value;
+    if(/^\d{2}:\d{2}$/.test(start)&&/^\d{2}:\d{2}$/.test(end)) {
+      const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+      minutes=toMinutes(end)-toMinutes(start)+(form.elements.next_day.checked?1440:0);
+    }
+  } else {
+    const hours=form.elements.hours.value.trim().replace(',','.')||'0', extra=form.elements.extra_minutes.value||'0';
+    if(/^\d{1,2}(\.\d{1,2})?$/.test(hours)&&/^\d+$/.test(extra)&&Number(extra)<60&&Number(hours)<=24) minutes=Math.floor((Math.round(Number(hours)*100)*60+50)/100)+Number(extra);
+  }
+  form.querySelector('[data-duration-preview]').textContent=Number.isInteger(minutes)&&minutes>0&&minutes<=1440?'Dauer: '+duration(minutes):'Bitte eine gültige Dauer von 1 Minute bis 24 Stunden eingeben.';
+}
+document.addEventListener('input',event=>{
+  if(['hours','extra_minutes','start_time','end_time','next_day'].includes(event.target.name)) updateDurationForm(event.target.closest('form'));
+});
 function renderCapture(data) {
   state.entries=data.recent;
   const first=user.display_name.split(' ')[0];
@@ -172,7 +197,7 @@ function renderAudit(data) {
 }
 function payloadFrom(form) {
   const data=Object.fromEntries(new FormData(form));
-  for(const key of ['billable','active']) if(form.elements[key]) data[key]=form.elements[key].checked;
+  for(const key of ['billable','active','next_day']) if(form.elements[key]&&!form.elements[key].matches(':disabled')) data[key]=form.elements[key].checked;
   if(form.dataset.action==='user.save') {
     data.role_ids=[...form.querySelectorAll('[name=role_ids]:checked')].map(el=>el.value);
     data.permissions=[...form.querySelectorAll('[name=permissions]:checked')].map(el=>el.value);
@@ -202,6 +227,7 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;
+  if(el.name==='duration_mode') updateDurationForm(el.closest('form'));
   if(el.name==='template_id') {
     const form=el.closest('form'), selected=el.value!=='';
     form.elements.description.required=!selected;
@@ -221,7 +247,7 @@ document.addEventListener('change',event=>{
 document.addEventListener('click',async event=>{
   const el=event.target.closest('[data-command],[data-minutes],[data-page],[data-transition]'); if(!el) return;
   try {
-    if(el.dataset.minutes) { const form=el.closest('form'); form.elements.minutes.value=el.dataset.minutes; form.querySelectorAll('[data-minutes]').forEach(b=>b.classList.toggle('selected',b===el)); (!form.elements.template_id.value&&!form.elements.description.value?form.elements.template_id:form.elements.description).focus(); return; }
+    if(el.dataset.minutes) { const form=el.closest('form'); form.elements.duration_mode.value='duration'; form.elements.hours.value=Math.floor(Number(el.dataset.minutes)/60); form.elements.extra_minutes.value=Number(el.dataset.minutes)%60; updateDurationForm(form); form.querySelectorAll('[data-minutes]').forEach(b=>b.classList.toggle('selected',b===el)); (!form.elements.template_id.value&&!form.elements.description.value?form.elements.template_id:form.elements.description).focus(); return; }
     if(el.dataset.page) { state.page=Number(el.dataset.page); state.selected.clear(); await render(); return; }
     if(el.dataset.transition) { showTransition(el.dataset.transition); return; }
     const command=el.dataset.command, id=Number(el.dataset.id), entry=state.entries.find(e=>e.id===id);
