@@ -96,5 +96,14 @@ const balance=(await admin.request('/api?resource=balances')).data.balances.find
 check(Number(balance.paid_cents)===45000&&Number(balance.balance_cents)===-45000,'customer balance includes the payment');
 check(Number(balance.by_person.find(person=>person.user_id===2)?.paid_cents)===45000,'payment is assigned to the selected person in the breakdown');
 check((await customer.request('/api?resource=payments&company_id='+companyId)).status===403,'customer cannot access internal payment notes');
+const ownPayment=await admin.request('/api',{action:'payment.save',company_id:1,recipient_user_id:2,received_on:payload.service_date,amount:'12,50',note:'Vertrauliche Zahlungsnotiz',request_key:randomUUID().replaceAll('-','')});
+check(ownPayment.status===200,'payment on customer account recorded');
+const portal=await customer.request('/api?resource=portal-balance&company_id='+companyId);
+check(portal.status===200&&portal.data.paid_cents===1250&&portal.data.payments.length===1,'customer sees only their own payments even with another company filter');
+check(Object.keys(portal.data.payments[0]).sort().join(',')==='amount_cents,received_on','portal omits notes, recipients and internal payment metadata');
+const publishedTotal=(await customer.request('/api?resource=entries')).data.summary.amount_cents;
+check(portal.data.service_cents===publishedTotal&&portal.data.balance_cents===publishedTotal-1250&&portal.data.by_person.reduce((total,person)=>total+Number(person.service_cents),0)===publishedTotal,'portal total and per-person breakdown include only published customer work');
+await admin.request('/api',{action:'payment.void',id:ownPayment.data.id,reason:'Testkorrektur'});
+check((await customer.request('/api?resource=portal-balance')).data.payments.length===0,'voided payment is not included in the customer portal');
 check((await admin.request('/api',{action:'payment.void',id:payment.data.id,reason:'Testkorrektur'})).status===200,'finance admin can void a payment without deleting it');
 console.log(`${checks} HTTP checks passed.`);

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+const BALANCE_SERVICE_FILTER = "deleted_at IS NULL AND billable=1 AND status IN ('released','billed')";
+
 function customer_balances(array $actor): array
 {
     require_permission($actor,'finance.view');
@@ -9,10 +11,11 @@ function customer_balances(array $actor): array
         foreach (companies($actor) as $company) {
             $balances[$company['id']]=$company+['service_cents'=>0,'paid_cents'=>0,'balance_cents'=>0,'unassigned_cents'=>0,'by_person'=>[]];
         }
+        $serviceFilter=BALANCE_SERVICE_FILTER;
         $amounts=query("SELECT a.company_id,a.user_id,u.display_name,SUM(a.earned) service_cents,SUM(a.paid) paid_cents
             FROM (
                 SELECT company_id,user_id,SUM(amount_cents) earned,0 paid FROM time_entries
-                WHERE deleted_at IS NULL AND billable=1 AND status IN ('released','billed') GROUP BY company_id,user_id
+                WHERE $serviceFilter GROUP BY company_id,user_id
                 UNION ALL
                 SELECT company_id,recipient_user_id,0,SUM(amount_cents) FROM customer_payments
                 WHERE voided_at IS NULL GROUP BY company_id,recipient_user_id
@@ -29,6 +32,23 @@ function customer_balances(array $actor): array
         foreach ($balances as &$company) $company['balance_cents']=$company['service_cents']-$company['paid_cents'];
         unset($company);
         return array_values($balances);
+    });
+}
+
+function portal_balance(array $actor): array
+{
+    if ($actor['kind']!=='customer') fail('Diese Übersicht ist für Kundenzugänge.',403);
+    return transaction(function() use($actor) {
+        $companyId=$actor['company_id'];
+        $serviceFilter=BALANCE_SERVICE_FILTER;
+        $people=query("SELECT u.display_name,SUM(t.amount_cents) service_cents FROM time_entries t
+            JOIN users u ON u.id=t.user_id WHERE t.company_id=? AND $serviceFilter
+            GROUP BY u.id,u.display_name ORDER BY u.display_name,u.id",[$companyId])->fetchAll();
+        $payments=query('SELECT received_on,amount_cents FROM customer_payments
+            WHERE company_id=? AND voided_at IS NULL ORDER BY received_on DESC,id DESC',[$companyId])->fetchAll();
+        $services=array_sum(array_column($people,'service_cents'));
+        $paid=array_sum(array_column($payments,'amount_cents'));
+        return ['service_cents'=>$services,'paid_cents'=>$paid,'balance_cents'=>$services-$paid,'by_person'=>$people,'payments'=>$payments];
     });
 }
 

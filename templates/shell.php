@@ -7,7 +7,7 @@
     <title><?= e(config()['app_name']) ?> · IT-Zeiterfassung</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/css/app.css?v=5">
-    <script src="/assets/js/app.js?v=9" defer></script>
+    <script src="/assets/js/app.js?v=10" defer></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Zum Inhalt</a>

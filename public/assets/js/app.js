@@ -87,7 +87,7 @@ async function render() {
     else if(['mine','team','billing','customer'].includes(route)) {
       const [data,p,balances]=await Promise.all([
         api('entries',{...state.filters,page:state.page}),api('people'),
-        route==='billing'?api('balances').catch(error=>({error:error.message})):null,
+        ['billing','customer'].includes(route)?api(route==='billing'?'balances':'portal-balance').catch(error=>({error:error.message})):null,
       ]);
       if(sequence===state.sequence) { state.people=p.people; renderReport(data,balances); }
     } else if(['users','roles'].includes(route)) { const data=await api('admin'); if(sequence===state.sequence) { state.admin=data; renderAdmin(route,data); } }
@@ -206,6 +206,24 @@ function balancePanel(data) {
   return `<section class="panel mb-6"><div class="panel-head"><h2>Gesamtsaldo je Kunde</h2><span class="helper">Alle Zeiträume</span></div>${rows}
     <div class="panel-body helper">Freigegebene und abgerechnete Leistungen abzüglich erfasster Zahlungen und Sachleistungen. Entwürfe und die Filter unten ändern den Saldo nicht.</div></section>`;
 }
+function portalBalancePanel(data) {
+  const balance=Number(data.balance_cents);
+  return `<section class="panel mb-6"><div class="panel-head"><h2>Dein Gesamtsaldo</h2><span class="helper">Alle Zeiträume</span></div>
+    <div class="panel-body">${data.error?`<p role="alert">${esc(data.error)}</p>`:`
+      <div class="stats">
+        ${stat('Freigegebene Leistungen',money(data.service_cents),'Netto, einschließlich abgerechneter Leistungen','bill')}
+        ${stat('Erhaltene Zahlungen',money(data.paid_cents),'Einschließlich erfasster Sachleistungen','check')}
+        ${stat(balance<0?'Guthaben':balance>0?'Offener Saldo':'Ausgeglichener Saldo',money(Math.abs(balance)),'Leistungen abzüglich Zahlungen','rates',true)}
+      </div>
+      <details class="mt-2"><summary class="link-button cursor-pointer">Leistungen nach Person</summary>
+        ${data.by_person.length?`<ul class="mt-2">${data.by_person.map(person=>`<li>${esc(person.display_name)}: ${money(person.service_cents)}</li>`).join('')}</ul>`:'<p class="helper mt-2">Noch keine abrechenbaren Leistungen freigegeben.</p>'}
+      </details>
+      <details class="mt-3"><summary class="link-button cursor-pointer">Zahlungseingänge</summary>
+        ${data.payments.length?`<div class="table-wrap mt-2"><table class="data-table"><thead><tr><th>Erhalten am</th><th>Betrag</th></tr></thead><tbody>
+          ${data.payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td></tr>`).join('')}
+        </tbody></table></div>`:'<p class="helper mt-2">Noch keine Zahlungen erfasst.</p>'}
+      </details>`}</div></section>`;
+}
 function paymentForm(company) {
   modalOpen('Zahlung erfassen',`<form data-action="payment.save" class="form-stack">
     ${hidden('company_id',company.id)}${hidden('request_key',randomKey())}
@@ -235,7 +253,7 @@ function renderReport(data,balances=null) {
   const select=state.route==='billing'&&(can('entries.release')||can('billing.finalize')||can('rates.manage'));
   const f=state.filters;
   main.innerHTML=heading(title,subtitle,`<a class="btn btn-secondary" data-export href="/export?${esc(new URLSearchParams(f))}">${icon('download')} CSV exportieren</a>`)+
-    (balances?balancePanel(balances):'')+
+    (balances?(state.route==='customer'?portalBalancePanel(balances):balancePanel(balances)):'')+
     `<div class="stats">${stat('Gesamter Aufwand',duration(data.summary.minutes),'Im gewählten Zeitraum','clock',true)}${stat('Abrechenbare Zeit',duration(data.summary.billable_minutes),`${duration(data.summary.minutes-data.summary.billable_minutes)} nicht abrechenbar`,'check')}${finance()?stat('Gesamtbetrag',money(data.summary.amount_cents),user.kind==='customer'?'Netto · veröffentlichte Leistungen':`${money(data.summary.draft_amount_cents)} davon vorläufig`,'rates'):stat('Einträge',data.summary.count,'Erfasste Tätigkeiten und Korrekturen','list')}${user.kind==='customer'?stat('Positionen',data.summary.count,'Veröffentlichte Leistungen und Korrekturen','list'):stat('Entwürfe',data.summary.drafts,finance()&&data.summary.unpriced?`${data.summary.unpriced} davon ohne Betrag`:'Intern sichtbar, noch nicht veröffentlicht','list')}</div>
     <form id="filters" class="filters"><label>Von<input type="date" name="from" value="${f.from}" required></label><label>Bis<input type="date" name="to" value="${f.to}" required></label>${state.route==='mine'?hidden('user_id',user.id):`<label>Person<select name="user_id"><option value="">Alle Personen</option>${state.people.map(p=>`<option value="${p.id}" ${String(p.id)===f.user_id?'selected':''}>${esc(p.display_name)}</option>`).join('')}</select></label>`}${user.kind==='internal'?`<label>Kunde<select name="company_id">${companyOptions(f.company_id,true,'Alle Kunden')}</select></label>`:''}<label>Status<select name="status"><option value="">Alle Status</option>${Object.entries(statusName).filter(([s])=>user.kind!=='customer'||s!=='draft').map(([s,n])=>`<option value="${s}" ${s===f.status?'selected':''}>${n}</option>`).join('')}</select></label><label>Abrechenbar<select name="billable"><option value="">Alle</option><option value="1" ${f.billable==='1'?'selected':''}>Ja</option><option value="0" ${f.billable==='0'?'selected':''}>Nein</option></select></label><label>Tätigkeit suchen<input name="search" value="${esc(f.search)}" maxlength="100" placeholder="Suchbegriff …"></label><button class="btn btn-secondary" type="submit">Anwenden</button></form>
     <section class="panel"><div class="panel-head"><h2>Leistungen <span class="muted text-sm font-normal">· ${data.summary.count}</span></h2><span class="helper">${dateLabel(f.from)} – ${dateLabel(f.to)}</span></div>${select?`<div class="bulk-toolbar"><label class="check-label mr-2"><input type="checkbox" id="select-all"> Seite auswählen</label>${can('entries.release')?'<button class="btn btn-small btn-primary" data-transition="release">Freigeben</button><button class="btn btn-small btn-secondary" data-transition="recall">Zurückziehen</button>':''}${can('billing.finalize')?'<button class="btn btn-small btn-secondary" data-transition="bill">Abgerechnet</button>':''}${can('rates.manage')?'<button class="btn btn-small btn-secondary" data-transition="reprice">Neu berechnen</button>':''}<span id="selected-count" class="ml-auto muted">0 ausgewählt</span></div>`:''}${entryList(data.entries,select)}${pagination(data.page,data.pages)}</section>

@@ -48,6 +48,7 @@ try {
         if ($resource==='templates') json_response(['templates'=>activity_templates($actor)]);
         if ($resource==='companies') json_response(['companies'=>companies($actor)]);
         if ($resource==='balances') json_response(['balances'=>customer_balances($actor)]);
+        if ($resource==='portal-balance') json_response(portal_balance($actor));
         if ($resource==='payments') json_response(customer_payments($actor,$_GET));
         if ($resource==='admin') json_response(admin_data($actor));
         if ($resource==='rates') {
