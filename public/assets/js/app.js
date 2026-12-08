@@ -215,8 +215,14 @@ function portalBalancePanel(data) {
         ${stat('Erhaltene Zahlungen',money(data.paid_cents),'Einschließlich erfasster Sachleistungen','check')}
         ${stat(balance<0?'Guthaben':balance>0?'Offener Saldo':'Ausgeglichener Saldo',money(Math.abs(balance)),'Leistungen abzüglich Zahlungen','rates',true)}
       </div>
-      <details class="mt-2"><summary class="link-button cursor-pointer">Leistungen nach Person</summary>
-        ${data.by_person.length?`<ul class="mt-2">${data.by_person.map(person=>`<li>${esc(person.display_name)}: ${money(person.service_cents)}</li>`).join('')}</ul>`:'<p class="helper mt-2">Noch keine abrechenbaren Leistungen freigegeben.</p>'}
+      <details class="panel mt-2">
+        <summary class="panel-body cursor-pointer text-sm font-semibold">Leistungen nach Person</summary>
+        ${data.by_person.length?`<ul class="entries-list" role="list">${data.by_person.map(person=>`
+          <li class="entry-row items-center">
+            <span class="avatar" aria-hidden="true">${esc(Array.from(person.display_name)[0]?.toLocaleUpperCase('de-DE'))}</span>
+            <span class="entry-body entry-title">${esc(person.display_name)}</span>
+            <span class="entry-right"><span class="entry-time">${money(person.service_cents)}</span><span class="entry-amount">netto</span></span>
+          </li>`).join('')}</ul>`:'<p class="panel-body helper">Noch keine abrechenbaren Leistungen freigegeben.</p>'}
       </details>
       <details class="mt-3"><summary class="link-button cursor-pointer">Zahlungseingänge</summary>
         ${data.payments.length?`<div class="table-wrap mt-2"><table class="data-table"><thead><tr><th>Erhalten am</th><th>Betrag</th><th>Zugeordnet an</th></tr></thead><tbody>
