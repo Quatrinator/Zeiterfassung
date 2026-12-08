@@ -54,7 +54,7 @@ HTTP_PORT=8080
 TRUSTED_PROXIES=127.0.0.1/32
 ```
 
-`APP_URL` muss der tatsächlichen Adresse entsprechen, ohne abschließenden Schrägstrich. Die Anwendung wird an der Wurzel einer eigenen Domain/Subdomain betrieben. Produktionsbetrieb verlangt HTTPS und sichere Cookies, auch wenn die Verbindung zwischen Proxy und Nginx HTTP verwendet.
+`APP_URL` muss der tatsächlichen Adresse entsprechen, ohne abschließenden Schrägstrich. `COMPANY_NAME` legt bei der Ersteinrichtung den Namen des ersten Kunden fest, nicht den Namen der Anmeldeseite. Die Anwendung wird an der Wurzel einer eigenen Domain/Subdomain betrieben. Produktionsbetrieb verlangt HTTPS und sichere Cookies, auch wenn die Verbindung zwischen Proxy und Nginx HTTP verwendet.
 
 ```sh
 docker compose up -d --wait

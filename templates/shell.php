@@ -20,7 +20,7 @@
         <div class="login-story-bottom"><span class="status-dot"></span> Gemeinsam organisiert. Nachvollziehbar abgerechnet.</div>
     </section>
     <main id="main" class="login-main">
-        <div class="login-card"><span class="eyebrow">WILLKOMMEN ZURÜCK</span><h2>Anmelden</h2><p class="muted mb-8">Dein Zugang zu <?= e(config()['company_name']) ?>.</p>
+        <div class="login-card"><span class="eyebrow">WILLKOMMEN ZURÜCK</span><h2>Anmelden</h2><p class="muted mb-8">Melde dich für die Zeiterfassung oder deinen Kundenbereich an.</p>
             <form data-action="login" class="form-stack">
                 <label>Benutzername<input name="username" autocomplete="username" required maxlength="64" autofocus placeholder="Dein Benutzername"></label>
                 <label>Passwort<input name="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="Dein Passwort"></label>

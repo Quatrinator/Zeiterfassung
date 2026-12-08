@@ -71,7 +71,7 @@ try {
     $actor=current_user(false);
     $companyName=($actor['kind'] ?? null)==='customer'
         ? row('SELECT name FROM companies WHERE id=?',[$actor['company_id']])['name']
-        : config()['company_name'];
+        : null;
     $boot=['user'=>$actor?public_user($actor):null,'csrf'=>$_SESSION['csrf'],'today'=>today(),'app_name'=>config()['app_name'],'company_name'=>$companyName];
     require ROOT.'/templates/shell.php';
 } catch (AppError $e) {
