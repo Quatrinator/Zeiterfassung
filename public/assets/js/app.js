@@ -192,7 +192,12 @@ function entryList(entries,selectable) {
 function balancePanel(data) {
   const rows=data.error?`<p class="panel-body" role="alert">${esc(data.error)}</p>`:
     `<div class="table-wrap"><table class="data-table"><thead><tr><th>Kunde</th><th>Leistungen netto</th><th>Erhalten</th><th>Saldo</th><th>Aktionen</th></tr></thead><tbody>
-      ${data.balances.map(company=>`<tr><td><strong>${esc(company.name)}</strong>${company.active?'':' <span class="helper">(archiviert)</span>'}</td>
+      ${data.balances.map(company=>`<tr><td><strong>${esc(company.name)}</strong>${company.active?'':' <span class="helper">(archiviert)</span>'}
+        <details class="mt-2"><summary class="link-button cursor-pointer">Aufteilung nach Person</summary>
+          ${company.by_person.length?company.by_person.map(person=>`<div class="mt-2"><strong>${esc(person.display_name)}</strong>
+            <p class="helper">Erarbeitet: ${money(person.service_cents)} · Zahlung zugeordnet: ${money(person.paid_cents)} · Saldo: ${money(person.service_cents-person.paid_cents)}</p></div>`).join(''):'<p class="helper mt-2">Noch keine Beträge für einzelne Personen.</p>'}
+          ${company.unassigned_cents?`<p class="helper mt-2">Zahlungen ohne Person: ${money(company.unassigned_cents)}</p>`:''}
+        </details></td>
         <td>${money(company.service_cents)}</td><td>${money(company.paid_cents)}</td>
         <td><strong>${money(Math.abs(company.balance_cents))}</strong> <span class="helper">${company.balance_cents<0?'Guthaben':company.balance_cents>0?'offen':'ausgeglichen'}</span></td>
         <td><div class="flex flex-wrap gap-3"><button class="link-button" data-command="payments" data-id="${company.id}">Verlauf</button>
@@ -207,6 +212,9 @@ function paymentForm(company) {
     <p class="text-sm">${esc(company.name)}</p>
     <div class="field-row"><label>Erhaltener Wert (EUR)<input name="amount" inputmode="decimal" required placeholder="450,00"></label>
     <label>Erhalten am<input name="received_on" type="date" required min="2000-01-01" max="${boot.today}" value="${boot.today}"></label></div>
+    <label>Zahlung zuordnen<select name="recipient_user_id"><option value="">Ohne Person (nur Kundensaldo)</option>
+      ${state.people.map(person=>`<option value="${person.id}">${esc(person.display_name)}${person.active?'':' (inaktiv)'}</option>`).join('')}
+    </select></label>
     <label>Notiz<textarea name="note" required maxlength="500" placeholder="Zum Beispiel: Sachleistung – Laptop"></textarea></label>
     ${actions('Zahlung speichern')}</form>`);
 }
@@ -215,8 +223,8 @@ async function showPayments(companyId) {
   const {company,payments}=await api('payments',{company_id:companyId});
   if(sequence!==state.sequence) return;
   modalOpen('Zahlungsverlauf',`<p class="mb-4"><strong>${esc(company.name)}</strong></p>
-    ${payments.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum</th><th>Wert</th><th>Notiz</th><th>Status</th></tr></thead><tbody>
-      ${payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td><td>${esc(payment.note)}</td>
+    ${payments.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum</th><th>Wert</th><th>Zugeordnet an</th><th>Notiz</th><th>Status</th></tr></thead><tbody>
+      ${payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td><td>${esc(payment.recipient_name??'Ohne Person')}</td><td>${esc(payment.note)}</td>
         <td>${payment.voided_at?'Storniert':can('billing.finalize')?`<button class="link-button" data-command="void-payment" data-id="${payment.id}">Stornieren</button>`:'Erfasst'}</td></tr>`).join('')}
     </tbody></table></div>`:'<p class="helper">Noch keine Zahlungen erfasst.</p>'}`);
 }

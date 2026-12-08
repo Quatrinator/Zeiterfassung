@@ -120,3 +120,9 @@ CREATE TABLE IF NOT EXISTS customer_payments (
  INDEX (company_id,received_on,id)
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO schema_versions(version) VALUES ('004_customer_payments');
+
+-- Migration 005_payment_recipients.
+ALTER TABLE customer_payments
+ ADD COLUMN recipient_user_id BIGINT UNSIGNED NULL,
+ ADD CONSTRAINT payment_recipient_fk FOREIGN KEY (recipient_user_id) REFERENCES users(id);
+INSERT IGNORE INTO schema_versions(version) VALUES ('005_payment_recipients');

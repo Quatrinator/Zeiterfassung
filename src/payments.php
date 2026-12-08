@@ -4,26 +4,39 @@ declare(strict_types=1);
 function customer_balances(array $actor): array
 {
     require_permission($actor,'finance.view');
-    return query("SELECT c.id,c.name,c.active,
-        COALESCE(t.total_cents,0) service_cents,COALESCE(p.total_cents,0) paid_cents,
-        CAST(COALESCE(t.total_cents,0) AS SIGNED)-CAST(COALESCE(p.total_cents,0) AS SIGNED) balance_cents
-        FROM companies c
-        LEFT JOIN (
-            SELECT company_id,SUM(amount_cents) total_cents FROM time_entries
-            WHERE deleted_at IS NULL AND billable=1 AND status IN ('released','billed') GROUP BY company_id
-        ) t ON t.company_id=c.id
-        LEFT JOIN (
-            SELECT company_id,SUM(amount_cents) total_cents FROM customer_payments
-            WHERE voided_at IS NULL GROUP BY company_id
-        ) p ON p.company_id=c.id
-        ORDER BY c.active DESC,c.name,c.id")->fetchAll();
+    return transaction(function() use($actor) {
+        $balances=[];
+        foreach (companies($actor) as $company) {
+            $balances[$company['id']]=$company+['service_cents'=>0,'paid_cents'=>0,'balance_cents'=>0,'unassigned_cents'=>0,'by_person'=>[]];
+        }
+        $amounts=query("SELECT a.company_id,a.user_id,u.display_name,SUM(a.earned) service_cents,SUM(a.paid) paid_cents
+            FROM (
+                SELECT company_id,user_id,SUM(amount_cents) earned,0 paid FROM time_entries
+                WHERE deleted_at IS NULL AND billable=1 AND status IN ('released','billed') GROUP BY company_id,user_id
+                UNION ALL
+                SELECT company_id,recipient_user_id,0,SUM(amount_cents) FROM customer_payments
+                WHERE voided_at IS NULL GROUP BY company_id,recipient_user_id
+            ) a LEFT JOIN users u ON u.id=a.user_id
+            GROUP BY a.company_id,a.user_id,u.display_name ORDER BY u.display_name,a.user_id")->fetchAll();
+        foreach ($amounts as $person) {
+            $company=&$balances[$person['company_id']];
+            $company['service_cents']+=(int)$person['service_cents'];
+            $company['paid_cents']+=(int)$person['paid_cents'];
+            if ($person['user_id']===null) $company['unassigned_cents']=(int)$person['paid_cents'];
+            else $company['by_person'][]=$person;
+            unset($company);
+        }
+        foreach ($balances as &$company) $company['balance_cents']=$company['service_cents']-$company['paid_cents'];
+        unset($company);
+        return array_values($balances);
+    });
 }
 
 function customer_payments(array $actor,array $input): array
 {
     require_permission($actor,'finance.view');
     $company=company_record(integer($input['company_id'] ?? null,'Kunde'));
-    $payments=query('SELECT id,received_on,amount_cents,note,voided_at FROM customer_payments WHERE company_id=? ORDER BY received_on DESC,id DESC',[$company['id']])->fetchAll();
+    $payments=query('SELECT p.id,p.received_on,p.amount_cents,p.note,p.voided_at,p.recipient_user_id,u.display_name recipient_name FROM customer_payments p LEFT JOIN users u ON u.id=p.recipient_user_id WHERE p.company_id=? ORDER BY p.received_on DESC,p.id DESC',[$company['id']])->fetchAll();
     return ['company'=>$company,'payments'=>$payments];
 }
 
@@ -39,7 +52,10 @@ function save_payment(array $actor,array $input): array
             $amount=cents($input['amount'] ?? '');
             if ($amount===0) fail('Bitte einen Betrag größer als null eingeben.');
             $note=text_value($input['note'] ?? null,'Notiz',500);
-            query('INSERT INTO customer_payments(company_id,received_on,amount_cents,note,created_by) VALUES(?,?,?,?,?)',[$company['id'],$date,$amount,$note,$actor['id']]);
+            $recipient=$input['recipient_user_id'] ?? '';
+            $recipientId=$recipient==='' ? null : integer($recipient,'Zuordnung');
+            if ($recipientId!==null && !row("SELECT id FROM users WHERE id=? AND (kind='internal' OR EXISTS (SELECT 1 FROM time_entries WHERE user_id=users.id))",[$recipientId])) fail('Bitte ein Teammitglied auswählen.');
+            query('INSERT INTO customer_payments(company_id,received_on,amount_cents,note,created_by,recipient_user_id) VALUES(?,?,?,?,?,?)',[$company['id'],$date,$amount,$note,$actor['id'],$recipientId]);
             $id=(int)db()->lastInsertId();
             audit((int)$actor['id'],'payment.created','customer_payment',$id,null,row('SELECT * FROM customer_payments WHERE id=?',[$id]));
             return ['ok'=>true,'id'=>$id];
