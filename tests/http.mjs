@@ -75,4 +75,19 @@ for(const [fields,expected] of [[{duration_mode:'duration',hours:'3'},180],[{dur
   const edited=await member.request('/api',{...payload,id:record.id,version:record.version,duration_mode:'duration',hours:String(Math.floor(expected/60)),extra_minutes:String(expected%60),request_key:randomUUID().replaceAll('-','')});
   check(edited.status===200,'duration can be edited using hours and remaining minutes');
 }
+const companyName='Kunde '+randomUUID();
+check((await member.request('/api',{action:'company.save',name:companyName})).status===403,'member cannot create customer');
+const company=await admin.request('/api',{action:'company.save',name:companyName});
+check(company.status===200,'admin creates customer via HTTP');
+const companyId=company.data.id;
+check((await member.request('/api?resource=companies')).data.companies.some(c=>c.id===companyId),'new customer appears in booking catalog');
+check((await customer.request('/api?resource=companies')).status===403,'customer catalog is internal only');
+const companyDescription='Mehrkundenbuchung '+randomUUID();
+const companyBooking=await member.request('/api',{...payload,description:companyDescription,company_id:companyId,billable:false,request_key:randomUUID().replaceAll('-','')});
+check(companyBooking.status===200,'member creates a booking for another customer');
+check((await admin.request('/api',{action:'entry.transition',transition:'release',items:[{id:companyBooking.data.id,version:1}]})).status===200,'admin publishes the second customer booking');
+const filteredCsv=await admin.request('/export?company_id='+companyId);
+check(filteredCsv.status===200&&filteredCsv.text.includes(companyDescription)&&filteredCsv.text.includes(companyName)&&!filteredCsv.text.includes(payload.description),'filtered CSV contains only selected customer and includes customer name');
+check((await customer.request('/export?company_id='+companyId)).status===403,'customer cannot export another customer by ID');
+check(!(await customer.request('/export')).text.includes(companyDescription),'legacy customer export excludes other customers by default');
 console.log(`${checks} HTTP checks passed.`);

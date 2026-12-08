@@ -25,6 +25,17 @@ try {
         query('INSERT INTO user_roles VALUES(?,?)',[(int)db()->lastInsertId(),$role]);
     }
     $admin=load_user(1); $anna=load_user(2); $ben=load_user(3); $customer=load_user(4);
+    expect(row("SELECT version FROM schema_versions WHERE version='003_multiple_customers'")!==null,'fresh schema includes customer migration');
+    db()->exec('ALTER TABLE companies DROP COLUMN active, DROP COLUMN version');
+    query("DELETE FROM schema_versions WHERE version='003_multiple_customers'");
+    query("INSERT INTO time_entries(user_id,service_date,minutes,description,rate_cents,amount_cents,status,invoice_reference,created_by,updated_by)
+        VALUES(2,'2025-03-01',45,'Altbestand',8000,6000,'billed','ALT-1',2,2)");
+    $legacyId=(int)db()->lastInsertId();
+    $legacyEntry=entry_record($legacyId);
+    $migration=file_get_contents(ROOT.'/database/migrations/003_multiple_customers.sql');
+    db()->exec($migration);
+    db()->exec($migration);
+    expect(entry_record($legacyId)===$legacyEntry && company_record(1)['active']===1,'customer migration is repeatable and preserves existing billed entries');
     expect(can($admin,'rates.manage')&&!can($anna,'finance.view'),'admin and member permission boundary');
     expect(!can($customer,'entries.release')&&has_finance($customer),'customer finance limited to report context');
     expect(amount(45,8000)===6000&&amount(1,10000)*3===501,'integer cent rounding');
@@ -129,6 +140,42 @@ try {
     foreach ([['duration_mode'=>'duration','hours'=>'0'],['duration_mode'=>'duration','hours'=>'24','extra_minutes'=>1],['duration_mode'=>'duration','hours'=>'1e2'],['duration_mode'=>'duration','hours'=>'1.234'],['duration_mode'=>'duration','hours'=>'-1'],['duration_mode'=>'duration','hours'=>'1','extra_minutes'=>60],['duration_mode'=>'range','start_time'=>'20:00','end_time'=>'15:00'],['duration_mode'=>'range','start_time'=>'15:00','end_time'=>'20:00','next_day'=>true],['duration_mode'=>'range','start_time'=>'24:00','end_time'=>'20:00'],['duration_mode'=>'range','start_time'=>'15:00','end_time'=>'15:00'],['duration_mode'=>'other']] as $invalid) {
         denied(fn()=>save_entry($ben,input_entry($invalid)),422,'invalid duration or range rejected');
     }
+
+    denied(fn()=>save_company($ben,['name'=>'Zweiter Kunde']),403,'only admins manage customers');
+    denied(fn()=>companies($customer),403,'customer cannot browse customer catalog');
+    $companyId=save_company($admin,['name'=>'Zweiter Kunde'])['id'];
+    denied(fn()=>save_company($admin,['name'=>'Zweiter Kunde']),422,'duplicate customer name rejected');
+    $period=['from'=>'2026-01-01','to'=>'2026-01-31'];
+    $booking=input_entry(['company_id'=>$companyId]);
+    $bookingId=save_entry($ben,$booking)['id'];
+    expect(entry_record($bookingId)['amount_cents']===null,'new client does not inherit legacy rates');
+    expect(save_entry($ben,$booking)['id']===$bookingId,'customer booking retry stays idempotent');
+    $filtered=report($ben,$period+['company_id'=>$companyId]);
+    expect($filtered['summary']['count']===1 && $filtered['entries'][0]['company_name']==='Zweiter Kunde','internal report filters by customer');
+    save_rate($admin,['company_id'=>$companyId,'valid_from'=>'2026-01-01','rate'=>'60,00']);
+    transition_entries($admin,transition_input($bookingId,'reprice'));
+    expect(entry_record($bookingId)['amount_cents']===3000,'repricing uses the booking customer');
+    $moved=save_entry($ben,input_entry(['id'=>$bookingId,'version'=>2,'company_id'=>1]))['id'];
+    expect(entry_record($moved)['amount_cents']===4500,'customer change recalculates the draft rate');
+    $bookingId=save_entry($ben,input_entry(['id'=>$moved,'version'=>3,'company_id'=>$companyId]))['id'];
+    transition_entries($admin,transition_input($bookingId,'release'));
+    $otherCustomerId=save_user($admin,[
+        'username'=>'kunde_zwei','display_name'=>'Kunde Zwei','kind'=>'customer','company_id'=>$companyId,
+        'role_ids'=>[4],'admin_password'=>'Testpassphrase!2026',
+    ])['id'];
+    $otherCustomer=load_user($otherCustomerId);
+    expect(report($otherCustomer,$period)['summary']['count']===1,'second customer sees their own published booking only');
+    expect(!in_array($bookingId,array_column(report($customer,$period)['entries'],'id'),true),'legacy customer cannot see second customer booking');
+    denied(fn()=>report($customer,$period+['company_id'=>$companyId]),403,'customer cannot request another company filter');
+    transition_entries($admin,transition_input($bookingId,'bill'));
+    $correctionId=create_adjustment($admin,[
+        'original_id'=>$bookingId,'target_minutes'=>20,'target_amount'=>'20','description'=>'Zeit korrigiert',
+        'reason'=>'Test','request_key'=>bin2hex(random_bytes(16)),
+    ])['id'];
+    expect(entry_record($correctionId)['company_id']===$companyId,'correction inherits original booking customer');
+    save_company($admin,['id'=>$companyId,'version'=>1,'name'=>'Zweiter Kunde (Altbestand)','active'=>false]);
+    denied(fn()=>save_entry($ben,input_entry(['company_id'=>$companyId])),409,'archived customer cannot receive new time');
+    expect(report($otherCustomer,$period)['entries'][0]['company_name']==='Zweiter Kunde (Altbestand)','archiving keeps published bookings visible');
     echo "\n$count integration checks passed against MySQL ".$root->query('SELECT VERSION()')->fetchColumn().".\n";
 } finally {
     if(db()->inTransaction()) db()->rollBack();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 const ROOT = __DIR__ . '/..';
 require_once __DIR__ . '/core.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/companies.php';
 require_once __DIR__ . '/entries.php';
 require_once __DIR__ . '/activity_templates.php';
 require_once __DIR__ . '/admin.php';
@@ -85,8 +86,8 @@ function transaction(callable $action): mixed
     }
 }
 
-// One company lock serializes writes for the small team, including role changes.
-// This also protects empty rate ranges and the last-admin invariant.
+// The original company row serializes writes across the installation.
+// This also protects customer IDs, empty rate ranges and the last-admin invariant.
 function mutate(array $actor, callable $action): mixed
 {
     return transaction(function () use ($actor, $action) {

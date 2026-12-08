@@ -98,3 +98,9 @@ INSERT IGNORE INTO activity_templates(company_id,label) VALUES
  (1,'Benutzersupport'),(1,'Updates installieren'),(1,'Backup prüfen'),
  (1,'Arbeitsplatz einrichten'),(1,'Netzwerk / VPN betreuen'),(1,'Abstimmung / Beratung');
 INSERT IGNORE INTO schema_versions(version) VALUES ('002_activity_templates');
+
+-- Migration 003_multiple_customers (keep synchronized with migrations/003_multiple_customers.sql).
+ALTER TABLE companies
+ ADD COLUMN active BOOLEAN NOT NULL DEFAULT TRUE,
+ ADD COLUMN version INT UNSIGNED NOT NULL DEFAULT 1;
+INSERT INTO schema_versions(version) VALUES ('003_multiple_customers');

@@ -27,6 +27,7 @@ try {
             'user.reset'=>reset_password($actor,$input),
             'role.save'=>save_role($actor,$input),
             'rate.save'=>save_rate($actor,$input),
+            'company.save'=>save_company($actor,$input),
             'template.create'=>create_activity_template($actor,$input),
             'template.delete'=>delete_activity_template($actor,$input),
             default=>fail('Unbekannte Aktion.',404),
@@ -43,10 +44,11 @@ try {
         if ($resource==='dashboard') json_response(dashboard($actor));
         if ($resource==='people') json_response(['people'=>people($actor)]);
         if ($resource==='templates') json_response(['templates'=>activity_templates($actor)]);
+        if ($resource==='companies') json_response(['companies'=>companies($actor)]);
         if ($resource==='admin') json_response(admin_data($actor));
         if ($resource==='rates') {
             require_permission($actor,'rates.manage');
-            json_response(['rates'=>query('SELECT r.*,u.display_name FROM hourly_rates r LEFT JOIN users u ON u.id=r.user_id ORDER BY r.valid_from DESC,r.id DESC')->fetchAll(),'people'=>people($actor)]);
+            json_response(['rates'=>query('SELECT r.*,u.display_name,c.name company_name FROM hourly_rates r LEFT JOIN users u ON u.id=r.user_id JOIN companies c ON c.id=r.company_id ORDER BY c.name,r.valid_from DESC,r.id DESC')->fetchAll(),'people'=>people($actor)]);
         }
         if ($resource==='audit') {
             require_permission($actor,'audit.view');
@@ -62,7 +64,10 @@ try {
     }
     if ($path!=='/' || $_SERVER['REQUEST_METHOD']!=='GET') fail('Seite nicht gefunden.',404);
     $actor=current_user(false);
-    $boot=['user'=>$actor?public_user($actor):null,'csrf'=>$_SESSION['csrf'],'today'=>today(),'app_name'=>config()['app_name'],'company_name'=>config()['company_name']];
+    $companyName=($actor['kind'] ?? null)==='customer'
+        ? row('SELECT name FROM companies WHERE id=?',[$actor['company_id']])['name']
+        : config()['company_name'];
+    $boot=['user'=>$actor?public_user($actor):null,'csrf'=>$_SESSION['csrf'],'today'=>today(),'app_name'=>config()['app_name'],'company_name'=>$companyName];
     require ROOT.'/templates/shell.php';
 } catch (AppError $e) {
     if ($path==='/api' || $path==='/export') json_response(['error'=>$e->getMessage()],$e->status);

@@ -25,6 +25,10 @@ function save_user(array $actor,array $input): array
         $name=text_value($input['display_name'] ?? null,'Anzeigename',100);
         $kind=$input['kind'] ?? 'internal';
         if (!in_array($kind,['internal','customer'],true)) fail('Ungültiger Kontotyp.');
+        $oldCompanyId=$old ? (int)$old['company_id'] : null;
+        $companyId=$kind==='customer'
+            ? (int)company_record(integer($input['company_id'] ?? $oldCompanyId ?? 1,'Kunde'))['id']
+            : ($old && $old['kind']==='internal' ? $oldCompanyId : 1);
         $active=bool_value($input['active'] ?? true);
         $roleIds=$input['role_ids'] ?? [];
         if (!is_array($roleIds) || !$roleIds) fail('Bitte mindestens eine Rolle auswählen.');
@@ -37,10 +41,15 @@ function save_user(array $actor,array $input): array
         if ($kind==='customer' && $permissions) fail('Kundenkonten dürfen keine internen Rechte erhalten.');
         if (row('SELECT id FROM users WHERE username=? AND id<>?',[$username,$id ?? 0])) fail('Dieser Benutzername ist bereits vergeben.');
         $initial=null;
-        if ($id) query('UPDATE users SET username=?,display_name=?,kind=?,active=?,auth_version=auth_version+1 WHERE id=?',[$username,$name,$kind,(int)$active,$id]);
-        else {
+        if ($old) {
+            query('UPDATE users SET username=?,display_name=?,kind=?,company_id=?,active=?,auth_version=auth_version+1 WHERE id=?',[$username,$name,$kind,$companyId,(int)$active,$id]);
+            if ($companyId!==$oldCompanyId) {
+                $initial=bin2hex(random_bytes(12));
+                query('UPDATE users SET password_hash=?,must_change_password=1,initial_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR) WHERE id=?',[password_hash_native($initial),$id]);
+            }
+        } else {
             $initial=bin2hex(random_bytes(12));
-            query('INSERT INTO users(username,display_name,password_hash,kind,active,initial_expires_at) VALUES(?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR))',[$username,$name,password_hash_native($initial),$kind,(int)$active]);
+            query('INSERT INTO users(username,display_name,password_hash,kind,company_id,active,initial_expires_at) VALUES(?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR))',[$username,$name,password_hash_native($initial),$kind,$companyId,(int)$active]);
             $id=(int)db()->lastInsertId();
         }
         query('DELETE FROM user_roles WHERE user_id=?',[$id]);
@@ -96,17 +105,19 @@ function save_rate(array $actor,array $input): array
         $old=$id ? row('SELECT * FROM hourly_rates WHERE id=?',[$id]) : null;
         if ($id && !$old) fail('Stundensatz nicht gefunden.',404);
         if ($old) check_version($old,$input['version'] ?? null);
+        $oldCompanyId=$old ? (int)$old['company_id'] : null;
+        $companyId=(int)company_record(integer($input['company_id'] ?? $oldCompanyId ?? 1,'Kunde'))['id'];
         $userId=empty($input['user_id']) ? null : integer($input['user_id'],'Person');
         if ($userId && !row("SELECT id FROM users WHERE id=? AND kind='internal'",[$userId])) fail('Bitte ein internes Teammitglied wählen.');
         $from=valid_date($input['valid_from'] ?? null,'Gültig ab');
         $until=empty($input['valid_until']) ? null : valid_date($input['valid_until'],'Gültig bis');
         if ($until && $until<=$from) fail('Das exklusive Enddatum muss nach dem Startdatum liegen.');
         $rate=cents($input['rate'] ?? '',10000000);
-        if (row('SELECT id FROM hourly_rates WHERE company_id=1 AND user_id <=> ? AND id<>? AND valid_from<? AND (valid_until IS NULL OR valid_until>?)',[$userId,$id ?? 0,$until ?? '9999-12-31',$from])) fail('Dieser Zeitraum überschneidet sich mit einem vorhandenen Stundensatz. Bitte zuerst dessen Enddatum anpassen.');
+        if (row('SELECT id FROM hourly_rates WHERE company_id=? AND user_id <=> ? AND id<>? AND valid_from<? AND (valid_until IS NULL OR valid_until>?)',[$companyId,$userId,$id ?? 0,$until ?? '9999-12-31',$from])) fail('Dieser Zeitraum überschneidet sich mit einem vorhandenen Stundensatz. Bitte zuerst dessen Enddatum anpassen.');
         $reason=text_value($input['reason'] ?? '', 'Änderungsgrund',500,false);
         if ($old && !$reason) fail('Bitte einen Änderungsgrund angeben.');
-        if ($id) query('UPDATE hourly_rates SET user_id=?,valid_from=?,valid_until=?,cents_per_hour=?,version=version+1 WHERE id=?',[$userId,$from,$until,$rate,$id]);
-        else { query('INSERT INTO hourly_rates(user_id,valid_from,valid_until,cents_per_hour) VALUES(?,?,?,?)',[$userId,$from,$until,$rate]); $id=(int)db()->lastInsertId(); }
+        if ($id) query('UPDATE hourly_rates SET company_id=?,user_id=?,valid_from=?,valid_until=?,cents_per_hour=?,version=version+1 WHERE id=?',[$companyId,$userId,$from,$until,$rate,$id]);
+        else { query('INSERT INTO hourly_rates(company_id,user_id,valid_from,valid_until,cents_per_hour) VALUES(?,?,?,?,?)',[$companyId,$userId,$from,$until,$rate]); $id=(int)db()->lastInsertId(); }
         audit((int)$actor['id'],'rate.saved','rate',$id,$old,row('SELECT * FROM hourly_rates WHERE id=?',[$id]),$reason);
         return ['ok'=>true];
     });
@@ -114,7 +125,7 @@ function save_rate(array $actor,array $input): array
 function admin_data(array $actor): array
 {
     require_admin($actor);
-    $users=query('SELECT id,username,display_name,kind,active,auth_version,must_change_password,initial_expires_at FROM users ORDER BY display_name')->fetchAll();
+    $users=query('SELECT id,username,display_name,kind,company_id,active,auth_version,must_change_password,initial_expires_at FROM users ORDER BY display_name')->fetchAll();
     foreach($users as &$user) {
         $user['role_ids']=array_map('intval',query('SELECT role_id FROM user_roles WHERE user_id=?',[$user['id']])->fetchAll(PDO::FETCH_COLUMN));
         $user['permissions']=query('SELECT permission FROM user_permissions WHERE user_id=?',[$user['id']])->fetchAll(PDO::FETCH_COLUMN);

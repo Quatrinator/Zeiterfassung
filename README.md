@@ -1,20 +1,21 @@
 # Zeitwerk – gemeinsame IT-Zeiterfassung
 
-Kleine, deutschsprachige Webanwendung für ein IT-Team und eine externe Firma. PHP ohne Framework, natives JavaScript, MySQL und lokal ausgeliefertes Tailwind-CSS. Im Betrieb laufen genau drei Container: Nginx, PHP-FPM und MySQL. Der vorhandene Reverse Proxy übernimmt HTTPS und Let's Encrypt.
+Kleine, deutschsprachige Webanwendung für ein IT-Team mit mehreren Kunden. PHP ohne Framework, natives JavaScript, MySQL und lokal ausgeliefertes Tailwind-CSS. Im Betrieb laufen genau drei Container: Nginx, PHP-FPM und MySQL. Der vorhandene Reverse Proxy übernimmt HTTPS und Let's Encrypt.
 
 ## Funktionen
 
 - Schnellerfassung mit heutigem Datum, Dauer-Schaltflächen, Beschreibung, Kategorie und Abrechenbarkeit; letzte Tätigkeit übernehmen.
+- Administratoren legen Kunden unter **Kunden** an, benennen sie um oder archivieren sie. Interne Nutzer wählen den Kunden bei jeder Buchung. Archivierung verhindert neue Buchungen, bestehende Zeiten bleiben sichtbar.
 - Gemeinsame Tätigkeitsvorlagen im Dropdown. Eine Auswahl reicht ohne Kommentar; optionaler Freitext ergänzt die Vorlage. Ohne Vorlage bleibt die eigene Beschreibung verpflichtend. Sechs typische IT-Tätigkeiten sind vorbelegt.
 - Alle internen Benutzer sehen die Tätigkeiten des gesamten Teams. Eigene Entwürfe sind bearbeitbar; fremde nur mit entsprechender Berechtigung.
 - Lokale Benutzerkonten, Administratoren, eigene Rollen und Zusatzrechte. Keine Selbstregistrierung. Initialpasswörter gelten 24 Stunden und müssen geändert werden.
-- Stundensätze pro Firma oder Person mit Gültigkeitszeiträumen; persönliche Sätze haben Vorrang. Gespeicherte Sätze bleiben historisch erhalten.
+- Stundensätze je Kunde mit Gültigkeitszeiträumen; persönliche Sätze haben Vorrang vor dem Standard des jeweiligen Kunden. Gespeicherte Sätze bleiben historisch erhalten.
 - Entwurf → Freigegeben → Abgerechnet, einschließlich Stapelaktionen und optionaler Rechnungsreferenz. Abgerechnete Originale bleiben unverändert; Korrekturen erscheinen als gesonderte Differenzpositionen.
-- Kundenkonten sehen ausschließlich veröffentlichte Leistungen samt Beträgen. Sie können weder Daten verändern noch interne Stammdaten lesen.
-- Filter, Summen, Auswertung nach Person, CSV-Export und Änderungshistorie.
+- Kundenkonten werden unter **Benutzer** einem Kunden zugeordnet und sehen ausschließlich dessen veröffentlichte Leistungen samt Beträgen. Sie können weder Daten verändern noch interne Stammdaten lesen.
+- Kundenfilter in **Meine Zeiten**, **Teamübersicht** und **Abrechnung**. Der CSV-Export übernimmt den angewendeten Filter und enthält den Kundennamen.
 - Responsive Oberfläche, CSRF-Schutz, Argon2id, Login-Begrenzung, serverseitige Rechte, Versionskontrolle und Schutz vor doppeltem Speichern.
 
-Eine Firma und EUR netto sind bewusst festgelegt. Die Anwendung erzeugt Leistungsnachweise und Abrechnungsgrundlagen, keine Rechnungsdokumente. Stoppuhr, PDF-Erzeugung, Anhänge, E-Mail-Versand und mehrere Mandanten gehören nicht zur ersten Version.
+Die Anwendung ist für ein internes Team ausgelegt und verwendet EUR netto. Sie erzeugt Leistungsnachweise und Abrechnungsgrundlagen, keine Rechnungsdokumente. Stoppuhr, PDF-Erzeugung, Anhänge und E-Mail-Versand sind nicht enthalten.
 
 ## Voraussetzungen
 
@@ -57,7 +58,7 @@ docker compose up -d --wait
 docker compose exec php php bin/create-admin.php
 ```
 
-Benutzernamen und Anzeigenamen eingeben. Das einmal angezeigte Initialpasswort sicher übernehmen, anmelden und sofort ändern. Danach unter **Stundensätze** den Firmensatz und unter **Benutzer** die Team- und Kundenkonten anlegen. Ein fehlender Satz verhindert die Freigabe abrechenbarer Zeiten, nicht deren Erfassung.
+Benutzernamen und Anzeigenamen eingeben. Das einmal angezeigte Initialpasswort sicher übernehmen, anmelden und sofort ändern. Danach unter **Kunden** die Firmen anlegen, unter **Stundensätze** ihre Sätze hinterlegen und unter **Benutzer** die Team- und Kundenkonten anlegen. Ein fehlender Satz verhindert die Freigabe abrechenbarer Zeiten, nicht deren Erfassung.
 
 Das erste Konto kann nur bei leerer Benutzertabelle angelegt werden. Weitere Administratoren werden über die Oberfläche zugewiesen. Falls das erste Passwort abgelaufen ist oder kein Administrator mehr sein Passwort kennt, erlaubt der kontrollierte Hostzugang:
 
@@ -158,13 +159,15 @@ docker compose ps
 docker compose logs --tail=100 php nginx mysql
 ```
 
-Das initiale SQL läuft ausschließlich auf einem leeren MySQL-Volume. Version 1.1.0 enthält zusätzlich Schema `002_activity_templates`. Bei einer bestehenden Installation nach Sicherung und Kopieren der neuen Dateien einmal ausführen:
+Das initiale SQL läuft ausschließlich auf einem leeren MySQL-Volume. Bei einer bestehenden Installation nach Sicherung und Kopieren der neuen Dateien die ausstehenden Migrationen anwenden:
 
 ```sh
 docker compose exec -T mysql sh /opt/zeitwerk/migrate.sh
 ```
 
-Die Migration ergänzt Vorlagentabelle, Standardvorlagen und Rechte. Ein erneuter Aufruf überspringt bereits angewendete Änderungen; bewusst gelöschte Vorlagen werden nicht erneut angelegt. `schema.sql` auf einer produktiven Datenbank erneut auszuführen ist kein Updateverfahren. Bei Wiederverwendung bestehender Volumes die bestehenden Secrets aufbewahren: bloßes Ändern der Passwortdateien ändert keine MySQL-Benutzerpasswörter.
+`002_activity_templates` ergänzt Vorlagentabelle, Standardvorlagen und Rechte. `003_multiple_customers` erweitert den vorhandenen Kundenstamm. Bestehende Buchungen, Kundenkonten und Stundensätze bleiben ihrem bisherigen Kunden zugeordnet (standardmäßig **Externe Firma**). Den Namen kannst du unter **Kunden** ändern, ohne Buchungen umzuhängen. Für weitere Kunden bei Bedarf eigene Stundensätze anlegen; ohne Satz können abrechenbare Zeiten als Entwurf gespeichert, aber noch nicht freigegeben werden.
+
+Ein erneuter Aufruf überspringt bereits angewendete Migrationen; bewusst gelöschte Vorlagen werden nicht erneut angelegt. `schema.sql` auf einer produktiven Datenbank erneut auszuführen ist kein Updateverfahren. Bei Wiederverwendung bestehender Volumes die bestehenden Secrets aufbewahren: bloßes Ändern der Passwortdateien ändert keine MySQL-Benutzerpasswörter.
 
 HTTP-Sitzungen liegen im separaten Volume und laufen nach acht Stunden Inaktivität ab. Eine einzige PHP-Instanz ist vorgesehen. Zugangsdaten gehören nicht ins Repository. `login_attempts` und `submission_keys` werden derzeit dauerhaft gespeichert; bei längerem Betrieb Datenwachstum beobachten. Eine Aufbewahrungs-/Bereinigungsroutine ist noch nicht enthalten. Protokolle der Container sind größenbegrenzt.
 

@@ -8,14 +8,13 @@ function entry_record(int $id): array
 function editable(array $actor,array $entry): void
 {
     require_internal($actor);
-    if ((int)$entry['company_id'] !== (int)$actor['company_id']) fail('Kein Zugriff auf diesen Eintrag.',403);
     if ($entry['status']!=='draft') fail('Nur Entwürfe können bearbeitet werden.',409);
     if ($entry['kind']==='adjustment') require_permission($actor,'billing.correct');
     elseif ((int)$entry['user_id'] !== (int)$actor['id']) require_permission($actor,'entries.manage_team');
 }
-function select_rate(int $userId,string $date): ?int
+function select_rate(int $userId,string $date,int $companyId=1): ?int
 {
-    $r=row('SELECT cents_per_hour FROM hourly_rates WHERE company_id=1 AND (user_id=? OR user_id IS NULL) AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY (user_id IS NOT NULL) DESC LIMIT 1',[$userId,$date,$date]);
+    $r=row('SELECT cents_per_hour FROM hourly_rates WHERE company_id=? AND (user_id=? OR user_id IS NULL) AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY (user_id IS NOT NULL) DESC LIMIT 1',[$companyId,$userId,$date,$date]);
     return $r ? (int)$r['cents_per_hour'] : null;
 }
 function idempotent(array $actor,array $input,callable $fn): array
@@ -44,6 +43,8 @@ function save_entry(array $actor,array $input): array
                 editable($actor,$old); check_version($old,$input['version'] ?? null);
                 if ($old['kind']!=='time') fail('Eine Korrektur bitte löschen und neu anlegen.');
             }
+            $oldCompanyId=$old ? (int)$old['company_id'] : null;
+            $companyId=booking_company_id($input['company_id'] ?? $oldCompanyId ?? $actor['company_id'],$oldCompanyId);
             $date=valid_date($input['service_date'] ?? null);
             if ($date>today()) fail('Gearbeitete Zeit kann nicht in der Zukunft liegen.');
             $minutes=entry_minutes($input);
@@ -54,11 +55,11 @@ function save_entry(array $actor,array $input): array
             $userId=$old ? (int)$old['user_id'] : (int)$actor['id'];
             $reason=text_value($input['reason'] ?? '', 'Änderungsgrund',500,false);
             if ($old && ($actor['is_admin'] || $userId!==(int)$actor['id']) && $reason==='') fail('Bitte einen Änderungsgrund angeben.');
-            $rate=$old && $old['service_date']===$date && (bool)$old['billable']===$billable ? $old['rate_cents'] : select_rate($userId,$date);
+            $rate=$old && $oldCompanyId===$companyId && $old['service_date']===$date && (bool)$old['billable']===$billable ? $old['rate_cents'] : select_rate($userId,$date,$companyId);
             $value=$billable ? ($rate===null ? null : amount($minutes,(int)$rate)) : 0;
-            if ($id) query('UPDATE time_entries SET service_date=?,minutes=?,description=?,category=?,billable=?,rate_cents=?,amount_cents=?,version=version+1,updated_by=? WHERE id=?',[$date,$minutes,$description,$category,(int)$billable,$rate,$value,$actor['id'],$id]);
+            if ($id) query('UPDATE time_entries SET company_id=?,service_date=?,minutes=?,description=?,category=?,billable=?,rate_cents=?,amount_cents=?,version=version+1,updated_by=? WHERE id=?',[$companyId,$date,$minutes,$description,$category,(int)$billable,$rate,$value,$actor['id'],$id]);
             else {
-                query('INSERT INTO time_entries(user_id,service_date,minutes,description,category,billable,rate_cents,amount_cents,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)',[$userId,$date,$minutes,$description,$category,(int)$billable,$rate,$value,$actor['id'],$actor['id']]);
+                query('INSERT INTO time_entries(company_id,user_id,service_date,minutes,description,category,billable,rate_cents,amount_cents,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$companyId,$userId,$date,$minutes,$description,$category,(int)$billable,$rate,$value,$actor['id'],$actor['id']]);
                 $id=(int)db()->lastInsertId();
             }
             audit((int)$actor['id'],$old?'entry.updated':'entry.created','entry',$id,$old,entry_record($id),$reason);
@@ -100,7 +101,7 @@ function create_adjustment(array $actor,array $input): array
             $description=text_value($input['description'] ?? null,'Kundenlesbare Erläuterung',500);
             $reason=text_value($input['reason'] ?? null,'Interner Änderungsgrund',500);
             if ($minutes===$base['minutes'] && $value===$base['amount_cents']) fail('Die Korrektur verändert weder Zeit noch Betrag.');
-            query("INSERT INTO time_entries(user_id,kind,original_id,service_date,minutes,description,billable,amount_cents,target_minutes,target_amount_cents,created_by,updated_by) VALUES(?,'adjustment',?,?,?,?,?,?,?,?,?,?)",[$original['user_id'],$original['id'],$original['service_date'],$minutes-$base['minutes'],$description,$original['billable'],$value-$base['amount_cents'],$minutes,$value,$actor['id'],$actor['id']]);
+            query("INSERT INTO time_entries(company_id,user_id,kind,original_id,service_date,minutes,description,billable,amount_cents,target_minutes,target_amount_cents,created_by,updated_by) VALUES(?,?,'adjustment',?,?,?,?,?,?,?,?,?,?)",[$original['company_id'],$original['user_id'],$original['id'],$original['service_date'],$minutes-$base['minutes'],$description,$original['billable'],$value-$base['amount_cents'],$minutes,$value,$actor['id'],$actor['id']]);
             $id=(int)db()->lastInsertId();
             audit((int)$actor['id'],'adjustment.created','entry',$id,null,entry_record($id),$reason);
             return ['ok'=>true,'id'=>$id];
@@ -119,13 +120,13 @@ function transition_entries(array $actor,array $input): array
         $reason=text_value($input['reason'] ?? '', 'Änderungsgrund',500,false);
         if (in_array($action,['recall','reprice'],true) && !$reason) fail('Bitte einen Grund angeben.');
         $invoice=text_value($input['invoice_reference'] ?? '', 'Rechnungsreferenz',100,false);
+        $invoiceCompanyId=null;
         foreach($items as $item) {
             if (!is_array($item)) fail('Ungültige Auswahl.');
             $id=integer($item['id'] ?? null,'Eintrag');
             if (isset($ids[$id])) fail('Eintrag doppelt ausgewählt.');
             $ids[$id]=true;
             $entry=entry_record($id); check_version($entry,$item['version'] ?? null);
-            if ((int)$entry['company_id']!==(int)$actor['company_id']) fail('Kein Zugriff.',403);
             if ($action==='release') {
                 if ($entry['status']!=='draft') fail("Eintrag #$id ist kein Entwurf.",409);
                 if ($entry['amount_cents']===null) fail("Eintrag #$id hat noch keinen Stundensatz. Bitte zuerst neu berechnen.");
@@ -136,6 +137,8 @@ function transition_entries(array $actor,array $input): array
                 }
                 query("UPDATE time_entries SET status='released',released_at=UTC_TIMESTAMP(),version=version+1,updated_by=? WHERE id=?",[$actor['id'],$id]);
             } elseif ($action==='bill') {
+                $invoiceCompanyId ??= $entry['company_id'];
+                if ($invoice!=='' && $entry['company_id']!==$invoiceCompanyId) fail('Eine Rechnungsreferenz kann nur Positionen eines Kunden zugeordnet werden. Bitte nach Kunde filtern.');
                 if ($entry['status']!=='released') fail("Eintrag #$id ist noch nicht freigegeben.",409);
                 query("UPDATE time_entries SET status='billed',billed_at=UTC_TIMESTAMP(),invoice_reference=?,version=version+1,updated_by=? WHERE id=?",[$invoice,$actor['id'],$id]);
             } elseif ($action==='recall') {
@@ -147,7 +150,7 @@ function transition_entries(array $actor,array $input): array
                 query("UPDATE time_entries SET status='draft',released_at=NULL,version=version+1,updated_by=? WHERE id=?",[$actor['id'],$id]);
             } else {
                 if ($entry['status']!=='draft' || $entry['kind']!=='time') fail('Nur Arbeitszeit-Entwürfe können neu bewertet werden.',409);
-                $rate=select_rate((int)$entry['user_id'],$entry['service_date']);
+                $rate=select_rate((int)$entry['user_id'],$entry['service_date'],(int)$entry['company_id']);
                 $value=$entry['billable'] ? ($rate===null ? null : amount((int)$entry['minutes'],$rate)) : 0;
                 query('UPDATE time_entries SET rate_cents=?,amount_cents=?,version=version+1,updated_by=? WHERE id=?',[$rate,$value,$actor['id'],$id]);
             }
