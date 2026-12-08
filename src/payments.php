@@ -44,8 +44,9 @@ function portal_balance(array $actor): array
         $people=query("SELECT u.display_name,SUM(t.amount_cents) service_cents FROM time_entries t
             JOIN users u ON u.id=t.user_id WHERE t.company_id=? AND $serviceFilter
             GROUP BY u.id,u.display_name ORDER BY u.display_name,u.id",[$companyId])->fetchAll();
-        $payments=query('SELECT received_on,amount_cents FROM customer_payments
-            WHERE company_id=? AND voided_at IS NULL ORDER BY received_on DESC,id DESC',[$companyId])->fetchAll();
+        $payments=query('SELECT p.received_on,p.amount_cents,u.display_name recipient_name FROM customer_payments p
+            LEFT JOIN users u ON u.id=p.recipient_user_id
+            WHERE p.company_id=? AND p.voided_at IS NULL ORDER BY p.received_on DESC,p.id DESC',[$companyId])->fetchAll();
         $services=array_sum(array_column($people,'service_cents'));
         $paid=array_sum(array_column($payments,'amount_cents'));
         return ['service_cents'=>$services,'paid_cents'=>$paid,'balance_cents'=>$services-$paid,'by_person'=>$people,'payments'=>$payments];

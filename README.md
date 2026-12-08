@@ -15,7 +15,7 @@ Kleine, deutschsprachige Webanwendung für ein IT-Team mit mehreren Kunden. PHP 
 - Kundenfilter in **Meine Zeiten**, **Teamübersicht** und **Abrechnung**. Der CSV-Export übernimmt den angewendeten Filter und enthält den Kundennamen.
 - **Abrechnung → Gesamtsaldo je Kunde** zeigt alle freigegebenen und abgerechneten Leistungen netto abzüglich erfasster Zahlungen, unabhängig vom Datumsfilter. Berechtigte können z. B. 450 EUR mit der Notiz „Sachleistung – Laptop“ buchen. Zeitbuchungen und Rechnungsstatus bleiben unverändert. Falsche Zahlungseinträge lassen sich im Verlauf stornieren.
 - **Aufteilung nach Person** zeigt die erarbeiteten Beträge, persönlich zugeordneten Zahlungen und den jeweiligen Saldo. Zahlungen ohne Person zählen nur zum Kundensaldo.
-- Im Kundenzugang zeigt **Dein Gesamtsaldo** die eigenen freigegebenen Leistungen pro Person, erhaltene Zahlungen und den Restsaldo über alle Zeiträume. Zahlungsnotizen und interne Personenzuordnungen werden nicht veröffentlicht.
+- Im Kundenzugang zeigt **Dein Gesamtsaldo** die eigenen freigegebenen Leistungen pro Person, erhaltene Zahlungen und den Restsaldo über alle Zeiträume. Bei Zahlungen ist die zugeordnete Person sichtbar, interne Zahlungsnotizen bleiben verborgen.
 - Responsive Oberfläche, CSRF-Schutz, Argon2id, Login-Begrenzung, serverseitige Rechte, Versionskontrolle und Schutz vor doppeltem Speichern.
 
 Die Anwendung ist für ein internes Team ausgelegt und verwendet EUR netto. Sie erzeugt Leistungsnachweise und Abrechnungsgrundlagen, keine Rechnungsdokumente. Stoppuhr, PDF-Erzeugung, Anhänge und E-Mail-Versand sind nicht enthalten.

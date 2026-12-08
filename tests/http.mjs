@@ -100,7 +100,7 @@ const ownPayment=await admin.request('/api',{action:'payment.save',company_id:1,
 check(ownPayment.status===200,'payment on customer account recorded');
 const portal=await customer.request('/api?resource=portal-balance&company_id='+companyId);
 check(portal.status===200&&portal.data.paid_cents===1250&&portal.data.payments.length===1,'customer sees only their own payments even with another company filter');
-check(Object.keys(portal.data.payments[0]).sort().join(',')==='amount_cents,received_on','portal omits notes, recipients and internal payment metadata');
+check(Object.keys(portal.data.payments[0]).sort().join(',')==='amount_cents,received_on,recipient_name'&&portal.data.payments[0].recipient_name===published.display_name,'portal shows the recipient name without notes or internal IDs');
 const publishedTotal=(await customer.request('/api?resource=entries')).data.summary.amount_cents;
 check(portal.data.service_cents===publishedTotal&&portal.data.balance_cents===publishedTotal-1250&&portal.data.by_person.reduce((total,person)=>total+Number(person.service_cents),0)===publishedTotal,'portal total and per-person breakdown include only published customer work');
 await admin.request('/api',{action:'payment.void',id:ownPayment.data.id,reason:'Testkorrektur'});

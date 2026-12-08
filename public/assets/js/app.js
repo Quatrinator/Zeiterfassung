@@ -219,8 +219,8 @@ function portalBalancePanel(data) {
         ${data.by_person.length?`<ul class="mt-2">${data.by_person.map(person=>`<li>${esc(person.display_name)}: ${money(person.service_cents)}</li>`).join('')}</ul>`:'<p class="helper mt-2">Noch keine abrechenbaren Leistungen freigegeben.</p>'}
       </details>
       <details class="mt-3"><summary class="link-button cursor-pointer">Zahlungseingänge</summary>
-        ${data.payments.length?`<div class="table-wrap mt-2"><table class="data-table"><thead><tr><th>Erhalten am</th><th>Betrag</th></tr></thead><tbody>
-          ${data.payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td></tr>`).join('')}
+        ${data.payments.length?`<div class="table-wrap mt-2"><table class="data-table"><thead><tr><th>Erhalten am</th><th>Betrag</th><th>Zugeordnet an</th></tr></thead><tbody>
+          ${data.payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td><td>${esc(payment.recipient_name??'Ohne Zuordnung')}</td></tr>`).join('')}
         </tbody></table></div>`:'<p class="helper mt-2">Noch keine Zahlungen erfasst.</p>'}
       </details>`}</div></section>`;
 }
