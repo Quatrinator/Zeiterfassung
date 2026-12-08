@@ -7,7 +7,7 @@
     <title><?= e(config()['app_name']) ?> · IT-Zeiterfassung</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/css/app.css?v=5">
-    <script src="/assets/js/app.js?v=6" defer></script>
+    <script src="/assets/js/app.js?v=7" defer></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Zum Inhalt</a>
@@ -36,7 +36,7 @@
 <div class="app-layout">
     <aside class="sidebar" id="sidebar">
         <a class="brand" href="/"><span class="brand-mark">z<span>·</span></span><span><?= e(config()['app_name']) ?><small>IT-ZEITERFASSUNG</small></span></a>
-        <div class="workspace-label"><span class="workspace-icon">↗</span><span><?= e($boot['company_name']) ?><small><?= $actor['kind']==='customer'?'Kundenbereich':'Dein Arbeitsbereich' ?></small></span></div>
+        <div class="workspace-label"><span class="workspace-icon">↗</span><span><span id="workspace-name"><?= e($actor['kind']==='customer'?$boot['company_name']:'Team-Zeiterfassung') ?></span><small id="workspace-context"><?= $actor['kind']==='customer'?'Kundenbereich':'Dein Arbeitsbereich' ?></small></span></div>
         <nav id="navigation" aria-label="Hauptnavigation"></nav>
         <div class="sidebar-bottom"><div class="sidebar-note"><span class="status-dot"></span><?= $actor['kind']==='customer'?'Freigegebene Leistungen':'Ein Team. Ein Überblick.' ?></div><button class="profile" data-command="profile"><span class="avatar"><?= e(strtoupper(substr($actor['display_name'],0,1))) ?></span><span><?= e($actor['display_name']) ?><small><?= $actor['is_admin']?'Administrator':($actor['kind']==='customer'?'Kundenzugang':'Teammitglied') ?></small></span><span class="ml-auto" aria-hidden="true">⌄</span></button></div>
     </aside>

@@ -44,7 +44,7 @@ async function post(action,payload) {
   if(!response.ok) { if(response.status===401 && action!=='login') toast('Bitte erneut anmelden.',true); throw new Error(data.error||'Speichern fehlgeschlagen.'); }
   return data;
 }
-function heading(title,subtitle,button='') { return `<div class="page-heading"><div><span class="eyebrow">${esc(boot.company_name)}</span><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${button}</div>`; }
+function heading(title,subtitle,button='') { return `<div class="page-heading"><div>${user?.kind==='customer'?`<span class="eyebrow">${esc(boot.company_name)}</span>`:''}<h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${button}</div>`; }
 function stat(label,value,note,ico='clock',highlight=false) { return `<div class="stat ${highlight?'highlight':''}"><span class="stat-label">${esc(label)}</span><span class="stat-icon">${icon(ico)}</span><div class="stat-number">${esc(value)}</div><div class="stat-note">${esc(note)}</div></div>`; }
 function empty(title,text) { return `<div class="empty-state">${icon('clock')}<h3>${esc(title)}</h3><p>${esc(text)}</p></div>`; }
 function modalOpen(title,body) { document.getElementById('modal-content').innerHTML=`<div class="dialog-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="icon-button" data-command="close" aria-label="Dialog schließen">×</button></div>${body}`; if(!modal.open) modal.showModal(); }
@@ -69,6 +69,7 @@ async function render() {
   if(!allowed.includes(route)) { location.hash=user.kind==='customer'?'customer':'capture'; return; }
   if(state.route!==route) { state.filters=defaultFilters(route); state.page=1; state.selected.clear(); }
   state.route=route; const sequence=++state.sequence;
+  if(user.kind==='internal') updateWorkspaceCustomer();
   document.querySelectorAll('[data-route]').forEach(a=>a.classList.toggle('active',a.dataset.route===route));
   document.getElementById('breadcrumb').textContent=document.querySelector(`[data-route="${route}"]`).textContent;
   document.getElementById('sidebar').classList.remove('open');
@@ -102,6 +103,11 @@ function companyOptions(selected,includeArchived=false,placeholder='Bitte auswä
 function defaultCompany() {
   const active=state.companies.filter(company=>company.active);
   return active.length===1 ? active[0].id : null;
+}
+function updateWorkspaceCustomer(companyId='') {
+  const company=state.companies.find(item=>String(item.id)===companyId);
+  document.getElementById('workspace-name').textContent=company?.name??'Team-Zeiterfassung';
+  document.getElementById('workspace-context').textContent=company?'Kunde dieser Buchung':'Dein Arbeitsbereich';
 }
 function renderCompanies() {
   main.innerHTML=heading('Kunden','Kunden für die Zeiterfassung verwalten.',`<button class="btn btn-primary" data-command="new-company">${icon('plus')} Kunde anlegen</button>`)+
@@ -171,6 +177,7 @@ function renderCapture(data) {
     <div class="capture-layout"><section class="panel"><div class="panel-head"><h2>Neue Arbeitszeit</h2><span class="badge badge-released">Einfach erfasst</span></div><div class="panel-body">${entryForm()}</div></section>
     <aside class="panel"><div class="panel-head"><h2>Deine letzten 7 Tage</h2>${icon('calendar')}</div><div class="panel-body"><div class="text-3xl font-semibold tracking-tight">${duration(data.days.reduce((s,d)=>s+d.minutes,0))}</div><p class="helper mt-2">Erfasste Arbeitszeit</p><div class="weekly-bars">${data.days.map(d=>`<div class="weekly-day"><small>${d.minutes?Math.round(d.minutes/6)/10+' h':'–'}</small><meter min="0" max="${Math.max(480,...data.days.map(d=>d.minutes))}" value="${Math.max(0,d.minutes)}" aria-label="${dateLabel(d.date)}: ${duration(d.minutes)}"></meter><span>${new Date(d.date+'T12:00').toLocaleDateString('de-DE',{weekday:'short'})}</span></div>`).join('')}</div><div class="hint-card"><strong>Die kleinen Aufgaben zählen auch.</strong><p class="mt-2">Trage deine Zeit am besten direkt nach der Tätigkeit ein. Auch fünf Minuten sind schnell festgehalten.</p></div></div></aside></div>
     <section class="panel mt-6"><div class="panel-head"><h2>Deine letzten Einträge</h2><a href="#mine" class="link-button">Alle ansehen →</a></div>${entryList(data.recent,false)}</section>`;
+  updateWorkspaceCustomer(main.querySelector('[name="company_id"]').value);
 }
 function entryList(entries,selectable) {
   if(!entries.length) return empty('Hier ist noch Platz für gute Arbeit.','Für diesen Zeitraum gibt es noch keine Einträge. Passe den Filter an oder erfasse deine erste Tätigkeit.');
@@ -257,6 +264,7 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;
+  if(state.route==='capture'&&el.name==='company_id'&&main.contains(el)) updateWorkspaceCustomer(el.value);
   if(el.name==='duration_mode') updateDurationForm(el.closest('form'));
   if(el.name==='template_id') {
     const form=el.closest('form'), selected=el.value!=='';
