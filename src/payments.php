@@ -41,15 +41,24 @@ function portal_balance(array $actor): array
     return transaction(function() use($actor) {
         $companyId=$actor['company_id'];
         $serviceFilter=BALANCE_SERVICE_FILTER;
-        $people=query("SELECT u.display_name,SUM(t.amount_cents) service_cents FROM time_entries t
+        $people=query("SELECT u.id,u.display_name,SUM(t.amount_cents) service_cents,0 paid_cents FROM time_entries t
             JOIN users u ON u.id=t.user_id WHERE t.company_id=? AND $serviceFilter
-            GROUP BY u.id,u.display_name ORDER BY u.display_name,u.id",[$companyId])->fetchAll();
-        $payments=query('SELECT p.received_on,p.amount_cents,u.display_name recipient_name FROM customer_payments p
+            GROUP BY u.id,u.display_name ORDER BY u.display_name,u.id",[$companyId])->fetchAll(PDO::FETCH_ASSOC | PDO::FETCH_UNIQUE);
+        $payments=query('SELECT p.received_on,p.amount_cents,p.recipient_user_id,u.display_name recipient_name FROM customer_payments p
             LEFT JOIN users u ON u.id=p.recipient_user_id
             WHERE p.company_id=? AND p.voided_at IS NULL ORDER BY p.received_on DESC,p.id DESC',[$companyId])->fetchAll();
         $services=array_sum(array_column($people,'service_cents'));
         $paid=array_sum(array_column($payments,'amount_cents'));
-        return ['service_cents'=>$services,'paid_cents'=>$paid,'balance_cents'=>$services-$paid,'by_person'=>$people,'payments'=>$payments];
+        foreach ($payments as &$payment) {
+            $recipientId=$payment['recipient_user_id'];
+            if ($recipientId!==null) {
+                $people[$recipientId] ??= ['display_name'=>$payment['recipient_name'],'service_cents'=>0,'paid_cents'=>0];
+                $people[$recipientId]['paid_cents']+=(int)$payment['amount_cents'];
+            }
+            unset($payment['recipient_user_id']);
+        }
+        unset($payment);
+        return ['service_cents'=>$services,'paid_cents'=>$paid,'balance_cents'=>$services-$paid,'by_person'=>array_values($people),'payments'=>$payments];
     });
 }
 

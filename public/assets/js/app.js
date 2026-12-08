@@ -226,12 +226,17 @@ function portalBalancePanel(data) {
         ${stat('Erhaltene Zahlungen',money(data.paid_cents),'Einschließlich erfasster Sachleistungen','check')}
         ${stat(balance<0?'Guthaben':balance>0?'Offener Saldo':'Ausgeglichener Saldo',money(Math.abs(balance)),'Leistungen abzüglich Zahlungen','rates',true)}
       </div>
-      ${portalBalanceDetails('Leistungen nach Person',data.by_person.map(person=>({
-        name:person.display_name,amount:person.service_cents,unit:'netto',
-      })),'Noch keine abrechenbaren Leistungen freigegeben.')}
       ${portalBalanceDetails('Zahlungseingänge',data.payments.map(payment=>({
         name:payment.recipient_name,detail:'Erhalten am '+dateLabel(payment.received_on),amount:payment.amount_cents,
-      })),'Noch keine Zahlungen erfasst.')}`}</div></section>`;
+      })),'Noch keine Zahlungen erfasst.')}
+      ${portalBalanceDetails('Leistungen nach Person',data.by_person.map(person=>{
+        const paid=person.paid_cents??0;
+        const remaining=person.service_cents-paid;
+        return {
+          name:person.display_name,detail:`Leistungen: ${money(person.service_cents)} · Zahlungen: ${money(paid)}`,
+          amount:Math.abs(remaining),unit:remaining<0?'Guthaben':remaining>0?'offen':'ausgeglichen',
+        };
+      }),'Noch keine Leistungen oder Zahlungen zugeordnet.')}`}</div></section>`;
 }
 function paymentForm(company) {
   modalOpen('Zahlung erfassen',`<form data-action="payment.save" class="form-stack">
