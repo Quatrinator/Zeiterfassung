@@ -206,6 +206,17 @@ function balancePanel(data) {
   return `<section class="panel mb-6"><div class="panel-head"><h2>Gesamtsaldo je Kunde</h2><span class="helper">Alle Zeiträume</span></div>${rows}
     <div class="panel-body helper">Freigegebene und abgerechnete Leistungen abzüglich erfasster Zahlungen und Sachleistungen. Entwürfe und die Filter unten ändern den Saldo nicht.</div></section>`;
 }
+function portalBalanceDetails(title,rows,emptyMessage) {
+  return `<details class="panel mt-2">
+    <summary class="panel-body cursor-pointer text-sm font-semibold">${esc(title)}</summary>
+    ${rows.length?`<ul class="entries-list" role="list">${rows.map(({name,detail,amount,unit})=>`
+      <li class="entry-row items-center">
+        <span class="avatar" aria-hidden="true">${esc(Array.from(name??'')[0]?.toLocaleUpperCase('de-DE')??'–')}</span>
+        <span class="entry-body"><span class="entry-title">${esc(name??'Ohne Zuordnung')}</span>${detail?`<span class="entry-meta">${esc(detail)}</span>`:''}</span>
+        <span class="entry-right"><span class="entry-time">${money(amount)}</span>${unit?`<span class="entry-amount">${esc(unit)}</span>`:''}</span>
+      </li>`).join('')}</ul>`:`<p class="panel-body helper">${esc(emptyMessage)}</p>`}
+  </details>`;
+}
 function portalBalancePanel(data) {
   const balance=Number(data.balance_cents);
   return `<section class="panel mb-6"><div class="panel-head"><h2>Dein Gesamtsaldo</h2><span class="helper">Alle Zeiträume</span></div>
@@ -215,20 +226,12 @@ function portalBalancePanel(data) {
         ${stat('Erhaltene Zahlungen',money(data.paid_cents),'Einschließlich erfasster Sachleistungen','check')}
         ${stat(balance<0?'Guthaben':balance>0?'Offener Saldo':'Ausgeglichener Saldo',money(Math.abs(balance)),'Leistungen abzüglich Zahlungen','rates',true)}
       </div>
-      <details class="panel mt-2">
-        <summary class="panel-body cursor-pointer text-sm font-semibold">Leistungen nach Person</summary>
-        ${data.by_person.length?`<ul class="entries-list" role="list">${data.by_person.map(person=>`
-          <li class="entry-row items-center">
-            <span class="avatar" aria-hidden="true">${esc(Array.from(person.display_name)[0]?.toLocaleUpperCase('de-DE'))}</span>
-            <span class="entry-body entry-title">${esc(person.display_name)}</span>
-            <span class="entry-right"><span class="entry-time">${money(person.service_cents)}</span><span class="entry-amount">netto</span></span>
-          </li>`).join('')}</ul>`:'<p class="panel-body helper">Noch keine abrechenbaren Leistungen freigegeben.</p>'}
-      </details>
-      <details class="mt-3"><summary class="link-button cursor-pointer">Zahlungseingänge</summary>
-        ${data.payments.length?`<div class="table-wrap mt-2"><table class="data-table"><thead><tr><th>Erhalten am</th><th>Betrag</th><th>Zugeordnet an</th></tr></thead><tbody>
-          ${data.payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td><td>${esc(payment.recipient_name??'Ohne Zuordnung')}</td></tr>`).join('')}
-        </tbody></table></div>`:'<p class="helper mt-2">Noch keine Zahlungen erfasst.</p>'}
-      </details>`}</div></section>`;
+      ${portalBalanceDetails('Leistungen nach Person',data.by_person.map(person=>({
+        name:person.display_name,amount:person.service_cents,unit:'netto',
+      })),'Noch keine abrechenbaren Leistungen freigegeben.')}
+      ${portalBalanceDetails('Zahlungseingänge',data.payments.map(payment=>({
+        name:payment.recipient_name,detail:'Erhalten am '+dateLabel(payment.received_on),amount:payment.amount_cents,
+      })),'Noch keine Zahlungen erfasst.')}`}</div></section>`;
 }
 function paymentForm(company) {
   modalOpen('Zahlung erfassen',`<form data-action="payment.save" class="form-stack">
