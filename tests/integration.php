@@ -176,6 +176,18 @@ try {
     save_company($admin,['id'=>$companyId,'version'=>1,'name'=>'Zweiter Kunde (Altbestand)','active'=>false]);
     denied(fn()=>save_entry($ben,input_entry(['company_id'=>$companyId])),409,'archived customer cannot receive new time');
     expect(report($otherCustomer,$period)['entries'][0]['company_name']==='Zweiter Kunde (Altbestand)','archiving keeps published bookings visible');
+    $payment=['company_id'=>$companyId,'received_on'=>today(),'amount'=>'45,00','note'=>'Sachleistung – Laptop','request_key'=>bin2hex(random_bytes(16))];
+    denied(fn()=>save_payment($ben,$payment),403,'member cannot record payments');
+    denied(fn()=>customer_balances($customer),403,'customer cannot access internal balances');
+    $paymentId=save_payment($admin,$payment)['id'];
+    expect(save_payment($admin,$payment)['id']===$paymentId,'payment retry does not deduct twice');
+    $balances=array_column(customer_balances($admin),null,'id');
+    expect((int)$balances[$companyId]['service_cents']===3000 && (int)$balances[$companyId]['balance_cents']===-1500,'all-time balance excludes drafts and handles credit');
+    expect((int)$balances[1]['paid_cents']===0 && (int)$balances[$companyId]['paid_cents']===4500,'payment is scoped to its customer');
+    expect(entry_record($bookingId)['status']==='billed','cash or in-kind payment leaves billing status untouched');
+    void_payment($admin,['id'=>$paymentId,'reason'=>'Betrag falsch']);
+    $balances=array_column(customer_balances($admin),null,'id');
+    expect((int)$balances[$companyId]['balance_cents']===3000 && customer_payments($admin,['company_id'=>$companyId])['payments'][0]['voided_at']!==null,'void payment restores balance and preserves history');
     echo "\n$count integration checks passed against MySQL ".$root->query('SELECT VERSION()')->fetchColumn().".\n";
 } finally {
     if(db()->inTransaction()) db()->rollBack();

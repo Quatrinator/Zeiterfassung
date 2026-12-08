@@ -28,6 +28,8 @@ try {
             'role.save'=>save_role($actor,$input),
             'rate.save'=>save_rate($actor,$input),
             'company.save'=>save_company($actor,$input),
+            'payment.save'=>save_payment($actor,$input),
+            'payment.void'=>void_payment($actor,$input),
             'template.create'=>create_activity_template($actor,$input),
             'template.delete'=>delete_activity_template($actor,$input),
             default=>fail('Unbekannte Aktion.',404),
@@ -45,6 +47,8 @@ try {
         if ($resource==='people') json_response(['people'=>people($actor)]);
         if ($resource==='templates') json_response(['templates'=>activity_templates($actor)]);
         if ($resource==='companies') json_response(['companies'=>companies($actor)]);
+        if ($resource==='balances') json_response(['balances'=>customer_balances($actor)]);
+        if ($resource==='payments') json_response(customer_payments($actor,$_GET));
         if ($resource==='admin') json_response(admin_data($actor));
         if ($resource==='rates') {
             require_permission($actor,'rates.manage');

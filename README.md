@@ -13,6 +13,7 @@ Kleine, deutschsprachige Webanwendung für ein IT-Team mit mehreren Kunden. PHP 
 - Entwurf → Freigegeben → Abgerechnet, einschließlich Stapelaktionen und optionaler Rechnungsreferenz. Abgerechnete Originale bleiben unverändert; Korrekturen erscheinen als gesonderte Differenzpositionen.
 - Kundenkonten werden unter **Benutzer** einem Kunden zugeordnet und sehen ausschließlich dessen veröffentlichte Leistungen samt Beträgen. Sie können weder Daten verändern noch interne Stammdaten lesen.
 - Kundenfilter in **Meine Zeiten**, **Teamübersicht** und **Abrechnung**. Der CSV-Export übernimmt den angewendeten Filter und enthält den Kundennamen.
+- **Abrechnung → Gesamtsaldo je Kunde** zeigt alle freigegebenen und abgerechneten Leistungen netto abzüglich erfasster Zahlungen, unabhängig vom Datumsfilter. Berechtigte können z. B. 450 EUR mit der Notiz „Sachleistung – Laptop“ buchen. Zeitbuchungen und Rechnungsstatus bleiben unverändert. Falsche Zahlungseinträge lassen sich im Verlauf stornieren.
 - Responsive Oberfläche, CSRF-Schutz, Argon2id, Login-Begrenzung, serverseitige Rechte, Versionskontrolle und Schutz vor doppeltem Speichern.
 
 Die Anwendung ist für ein internes Team ausgelegt und verwendet EUR netto. Sie erzeugt Leistungsnachweise und Abrechnungsgrundlagen, keine Rechnungsdokumente. Stoppuhr, PDF-Erzeugung, Anhänge und E-Mail-Versand sind nicht enthalten.
@@ -166,6 +167,8 @@ docker compose exec -T mysql sh /opt/zeitwerk/migrate.sh
 ```
 
 `002_activity_templates` ergänzt Vorlagentabelle, Standardvorlagen und Rechte. `003_multiple_customers` erweitert den vorhandenen Kundenstamm. Bestehende Buchungen, Kundenkonten und Stundensätze bleiben ihrem bisherigen Kunden zugeordnet (standardmäßig **Externe Firma**). Den Namen kannst du unter **Kunden** ändern, ohne Buchungen umzuhängen. Für weitere Kunden bei Bedarf eigene Stundensätze anlegen; ohne Satz können abrechenbare Zeiten als Entwurf gespeichert, aber noch nicht freigegeben werden.
+
+`004_customer_payments` ergänzt den Zahlungsverlauf. Bereits als abgerechnet markierte Zeiten werden dabei **nicht** als bezahlt übernommen. Frühere Zahlungseingänge bei Bedarf mit ihrem tatsächlichen Datum nachtragen, damit der Gesamtsaldo stimmt.
 
 Ein erneuter Aufruf überspringt bereits angewendete Migrationen; bewusst gelöschte Vorlagen werden nicht erneut angelegt. `schema.sql` auf einer produktiven Datenbank erneut auszuführen ist kein Updateverfahren. Bei Wiederverwendung bestehender Volumes die bestehenden Secrets aufbewahren: bloßes Ändern der Passwortdateien ändert keine MySQL-Benutzerpasswörter.
 

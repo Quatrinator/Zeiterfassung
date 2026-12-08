@@ -85,8 +85,11 @@ async function render() {
     if(companies) state.companies=companies.companies;
     if(route==='capture') { const data=await api('dashboard'); if(sequence===state.sequence) renderCapture(data); }
     else if(['mine','team','billing','customer'].includes(route)) {
-      const [data,p]=await Promise.all([api('entries',{...state.filters,page:state.page}),api('people')]);
-      if(sequence===state.sequence) { state.people=p.people; renderReport(data); }
+      const [data,p,balances]=await Promise.all([
+        api('entries',{...state.filters,page:state.page}),api('people'),
+        route==='billing'?api('balances').catch(error=>({error:error.message})):null,
+      ]);
+      if(sequence===state.sequence) { state.people=p.people; renderReport(data,balances); }
     } else if(['users','roles'].includes(route)) { const data=await api('admin'); if(sequence===state.sequence) { state.admin=data; renderAdmin(route,data); } }
     else if(route==='rates') { const data=await api('rates'); if(sequence===state.sequence) { state.rates=data.rates; state.people=data.people; renderRates(data); } }
     else if(route==='audit') { const data=await api('audit',{page:state.page}); if(sequence===state.sequence) renderAudit(data); }
@@ -186,13 +189,45 @@ function entryList(entries,selectable) {
     ${entry.invoice_reference?`<div class="helper mt-1">Rechnung: ${esc(entry.invoice_reference)}</div>`:''}
     <div class="entry-actions">${entry.editable && entry.kind==='time'?`<button class="link-button" data-command="edit-entry" data-id="${entry.id}">Bearbeiten</button>`:''}${entry.editable?`<button class="link-button" data-command="delete-entry" data-id="${entry.id}">Löschen</button>`:''}${entry.kind==='time' && Number(entry.user_id)===Number(user.id) && user.kind==='internal'?`<button class="link-button" data-command="copy-entry" data-id="${entry.id}">Übernehmen</button>`:''}${can('billing.correct')&&entry.kind==='time'&&entry.status==='billed'?`<button class="link-button" data-command="adjust-entry" data-id="${entry.id}">Korrigieren</button>`:''}</div></div><div class="entry-right"><span class="entry-time">${esc(duration(entry.minutes))}</span>${finance()?`<span class="entry-amount">${esc(money(entry.amount_cents))}</span>`:''}${finance()&&entry.rate_cents!==null?`<span class="helper">${esc(money(entry.rate_cents))}/h</span>`:''}<span class="text-[9px] muted">#${entry.id}</span></div></article>`).join('')}</div>`;
 }
-function renderReport(data) {
+function balancePanel(data) {
+  const rows=data.error?`<p class="panel-body" role="alert">${esc(data.error)}</p>`:
+    `<div class="table-wrap"><table class="data-table"><thead><tr><th>Kunde</th><th>Leistungen netto</th><th>Erhalten</th><th>Saldo</th><th>Aktionen</th></tr></thead><tbody>
+      ${data.balances.map(company=>`<tr><td><strong>${esc(company.name)}</strong>${company.active?'':' <span class="helper">(archiviert)</span>'}</td>
+        <td>${money(company.service_cents)}</td><td>${money(company.paid_cents)}</td>
+        <td><strong>${money(Math.abs(company.balance_cents))}</strong> <span class="helper">${company.balance_cents<0?'Guthaben':company.balance_cents>0?'offen':'ausgeglichen'}</span></td>
+        <td><div class="flex flex-wrap gap-3"><button class="link-button" data-command="payments" data-id="${company.id}">Verlauf</button>
+        ${can('billing.finalize')?`<button class="link-button" data-command="new-payment" data-id="${company.id}">Zahlung erfassen</button>`:''}</div></td></tr>`).join('')}
+    </tbody></table></div>`;
+  return `<section class="panel mb-6"><div class="panel-head"><h2>Gesamtsaldo je Kunde</h2><span class="helper">Alle Zeiträume</span></div>${rows}
+    <div class="panel-body helper">Freigegebene und abgerechnete Leistungen abzüglich erfasster Zahlungen und Sachleistungen. Entwürfe und die Filter unten ändern den Saldo nicht.</div></section>`;
+}
+function paymentForm(company) {
+  modalOpen('Zahlung erfassen',`<form data-action="payment.save" class="form-stack">
+    ${hidden('company_id',company.id)}${hidden('request_key',randomKey())}
+    <p class="text-sm">${esc(company.name)}</p>
+    <div class="field-row"><label>Erhaltener Wert (EUR)<input name="amount" inputmode="decimal" required placeholder="450,00"></label>
+    <label>Erhalten am<input name="received_on" type="date" required min="2000-01-01" max="${boot.today}" value="${boot.today}"></label></div>
+    <label>Notiz<textarea name="note" required maxlength="500" placeholder="Zum Beispiel: Sachleistung – Laptop"></textarea></label>
+    ${actions('Zahlung speichern')}</form>`);
+}
+async function showPayments(companyId) {
+  const sequence=state.sequence;
+  const {company,payments}=await api('payments',{company_id:companyId});
+  if(sequence!==state.sequence) return;
+  modalOpen('Zahlungsverlauf',`<p class="mb-4"><strong>${esc(company.name)}</strong></p>
+    ${payments.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum</th><th>Wert</th><th>Notiz</th><th>Status</th></tr></thead><tbody>
+      ${payments.map(payment=>`<tr><td>${dateLabel(payment.received_on)}</td><td>${money(payment.amount_cents)}</td><td>${esc(payment.note)}</td>
+        <td>${payment.voided_at?'Storniert':can('billing.finalize')?`<button class="link-button" data-command="void-payment" data-id="${payment.id}">Stornieren</button>`:'Erfasst'}</td></tr>`).join('')}
+    </tbody></table></div>`:'<p class="helper">Noch keine Zahlungen erfasst.</p>'}`);
+}
+function renderReport(data,balances=null) {
   state.entries=data.entries; state.page=data.page; state.selected.clear();
   const titles={mine:['Meine Zeiten','Deine Arbeit, chronologisch und nachvollziehbar.'],team:['Teamübersicht','Seht gemeinsam, was ihr geleistet habt.'],billing:['Abrechnung','Leistungen prüfen, freigeben und abrechnen.'],customer:['Leistungsübersicht','Alle für dich freigegebenen IT-Leistungen auf einen Blick.']};
   const [title,subtitle]=titles[state.route];
   const select=state.route==='billing'&&(can('entries.release')||can('billing.finalize')||can('rates.manage'));
   const f=state.filters;
   main.innerHTML=heading(title,subtitle,`<a class="btn btn-secondary" data-export href="/export?${esc(new URLSearchParams(f))}">${icon('download')} CSV exportieren</a>`)+
+    (balances?balancePanel(balances):'')+
     `<div class="stats">${stat('Gesamter Aufwand',duration(data.summary.minutes),'Im gewählten Zeitraum','clock',true)}${stat('Abrechenbare Zeit',duration(data.summary.billable_minutes),`${duration(data.summary.minutes-data.summary.billable_minutes)} nicht abrechenbar`,'check')}${finance()?stat('Gesamtbetrag',money(data.summary.amount_cents),user.kind==='customer'?'Netto · veröffentlichte Leistungen':`${money(data.summary.draft_amount_cents)} davon vorläufig`,'rates'):stat('Einträge',data.summary.count,'Erfasste Tätigkeiten und Korrekturen','list')}${user.kind==='customer'?stat('Positionen',data.summary.count,'Veröffentlichte Leistungen und Korrekturen','list'):stat('Entwürfe',data.summary.drafts,finance()&&data.summary.unpriced?`${data.summary.unpriced} davon ohne Betrag`:'Intern sichtbar, noch nicht veröffentlicht','list')}</div>
     <form id="filters" class="filters"><label>Von<input type="date" name="from" value="${f.from}" required></label><label>Bis<input type="date" name="to" value="${f.to}" required></label>${state.route==='mine'?hidden('user_id',user.id):`<label>Person<select name="user_id"><option value="">Alle Personen</option>${state.people.map(p=>`<option value="${p.id}" ${String(p.id)===f.user_id?'selected':''}>${esc(p.display_name)}</option>`).join('')}</select></label>`}${user.kind==='internal'?`<label>Kunde<select name="company_id">${companyOptions(f.company_id,true,'Alle Kunden')}</select></label>`:''}<label>Status<select name="status"><option value="">Alle Status</option>${Object.entries(statusName).filter(([s])=>user.kind!=='customer'||s!=='draft').map(([s,n])=>`<option value="${s}" ${s===f.status?'selected':''}>${n}</option>`).join('')}</select></label><label>Abrechenbar<select name="billable"><option value="">Alle</option><option value="1" ${f.billable==='1'?'selected':''}>Ja</option><option value="0" ${f.billable==='0'?'selected':''}>Nein</option></select></label><label>Tätigkeit suchen<input name="search" value="${esc(f.search)}" maxlength="100" placeholder="Suchbegriff …"></label><button class="btn btn-secondary" type="submit">Anwenden</button></form>
     <section class="panel"><div class="panel-head"><h2>Leistungen <span class="muted text-sm font-normal">· ${data.summary.count}</span></h2><span class="helper">${dateLabel(f.from)} – ${dateLabel(f.to)}</span></div>${select?`<div class="bulk-toolbar"><label class="check-label mr-2"><input type="checkbox" id="select-all"> Seite auswählen</label>${can('entries.release')?'<button class="btn btn-small btn-primary" data-transition="release">Freigeben</button><button class="btn btn-small btn-secondary" data-transition="recall">Zurückziehen</button>':''}${can('billing.finalize')?'<button class="btn btn-small btn-secondary" data-transition="bill">Abgerechnet</button>':''}${can('rates.manage')?'<button class="btn btn-small btn-secondary" data-transition="reprice">Neu berechnen</button>':''}<span id="selected-count" class="ml-auto muted">0 ausgewählt</span></div>`:''}${entryList(data.entries,select)}${pagination(data.page,data.pages)}</section>
@@ -306,6 +341,11 @@ document.addEventListener('click',async event=>{
       modalOpen('Abgerechnete Leistung korrigieren',`<form data-action="adjustment.create" class="form-stack">${hidden('original_id',entry.id)}${hidden('request_key',randomKey())}<p class="helper">Original #${entry.id} bleibt erhalten. Gib die gewünschten Gesamtergebnisse einschließlich bisheriger Korrekturen ein. Die Differenz wird als eigener Entwurf gespeichert.</p><div class="field-row"><label>Korrigierte Gesamtdauer (Minuten)<input name="target_minutes" type="number" min="0" max="1440" required value="${base.minutes}"></label><label>Korrigierter Gesamtbetrag (EUR)<input name="target_amount" inputmode="decimal" required value="${euroInput(base.amount_cents)}"></label></div><label>Erläuterung für den Kunden<textarea name="description" required maxlength="500"></textarea></label><label>Interner Änderungsgrund<input name="reason" required maxlength="500"></label>${actions('Korrekturentwurf speichern')}</form>`);
     }
     else if(command==='new-company') companyForm();
+    else if(command==='new-payment') paymentForm(state.companies.find(company=>company.id===id));
+    else if(command==='payments') await showPayments(id);
+    else if(command==='void-payment') modalOpen('Zahlung stornieren',`<form data-action="payment.void" class="form-stack">
+      ${hidden('id',id)}<p class="helper">Der Betrag wird nicht mehr auf den Saldo angerechnet. Die Buchung bleibt im Verlauf sichtbar.</p>
+      <label>Stornogrund<input name="reason" required maxlength="500"></label>${actions('Zahlung stornieren',true)}</form>`);
     else if(command==='edit-company') companyForm(state.companies.find(company=>company.id===id));
     else if(command==='new-user') userForm();
     else if(command==='edit-user') userForm(state.admin.users.find(u=>u.id===id));
